@@ -5,18 +5,40 @@ enum UiMsg {
     Up,
     Down,
     Open,
+    Add,
+    Remove,
+    Save,
     Back,
     Quit,
+}
+
+@derive(Copy, Eq, Show)
+enum UiMode {
+    Selector,
+    Registering,
 }
 
 struct UiState {
     app: AppController,
     selected: u64,
+    mode: UiMode,
+    path_input: tui.TextInputState,
+    dirty: bool,
 }
 
 fn selected_project(s: UiState) -> Option<Project> {
     let Some(project) = s.app.registry.get(s.selected) else { return .None }
     .Some(project)
+}
+
+fn test_ui_state(move app: AppController) -> UiState {
+    UiState {
+        app,
+        selected: 0,
+        mode: .Selector,
+        path_input: tui.TextInputState.single_line(),
+        dirty: false,
+    }
 }
 
 fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
@@ -36,7 +58,21 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
                 }
             }
             v.text("", height: .Fill)
-            v.text("J / K  move    Enter  open    Q / Esc  quit", foreground: th.quiet.foreground, dim: true)
+            v.text("J / K  move    Enter  open    A  add    R  remove", foreground: th.quiet.foreground, dim: true)
+            v.text("Q / Esc  quit", foreground: th.quiet.foreground, dim: true)
+        }
+    }
+}
+
+fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
+        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Register project")
+        tui.kit.panel(mut v, "register", "REGISTER PROJECT", width: .Fill, height: .Fill) { v =>
+            v.text("Working directory", foreground: th.title.foreground, bold: true)
+            tui.text_input(mut v, "path", mut s.path_input, "/absolute/path")
+            v.text("", height: .Fill)
+            v.text("Enter  save    Esc  cancel", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -62,12 +98,15 @@ fn draw_overview(s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
-fn draw(s: UiState, mut v: tui.View<UiMsg>) {
-    match s.app.state() {
-        .ProjectSelector => draw_selector(s, mut v),
-        .ProjectOverview { .. } => draw_overview(s, mut v),
-        .Launching { .. } => draw_overview(s, mut v),
-        .SessionSummary { .. } => draw_overview(s, mut v),
+fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
+    match s.mode {
+        .Selector => match s.app.state() {
+            .ProjectSelector => draw_selector(s, mut v),
+            .ProjectOverview { .. } => draw_overview(s, mut v),
+            .Launching { .. } => draw_overview(s, mut v),
+            .SessionSummary { .. } => draw_overview(s, mut v),
+        },
+        .Registering => draw_register(mut s, mut v),
     }
 }
 
@@ -86,8 +125,33 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.app = s.app.dispatch(.SelectProject { project_id: project.id })
             .Redraw
         }
+        .Add => {
+            s.mode = .Registering
+            s.path_input.clear()
+            .Redraw
+        }
+        .Remove => {
+            let Some(project) = selected_project(s) else { return .None }
+            s.app = s.app.remove_project_in_memory(project.id)
+            if s.selected >= s.app.registry_len() && s.selected > 0 { s.selected -= 1 }
+            s.dirty = true
+            .Redraw
+        }
+        .Save => {
+            if s.path_input.is_empty() { return .None }
+            let path = s.path_input.text()
+            s.app = s.app.register_project_in_memory(path.clone(), path)
+            s.selected = s.app.registry_len() - 1
+            s.mode = .Selector
+            s.dirty = true
+            .Redraw
+        }
         .Back => {
-            s.app = s.app.dispatch(.Back)
+            if s.mode == .Registering {
+                s.mode = .Selector
+            } else {
+                s.app = s.app.dispatch(.Back)
+            }
             .Redraw
         }
         .Quit => .Quit,
@@ -95,6 +159,15 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
 }
 
 fn on_key(mut s: UiState, ev: terminal.Event) -> tui.Action {
+    if s.mode == .Registering {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return update(mut s, .Back)
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            return update(mut s, .Save)
+        }
+        return .None
+    }
     let overview = match s.app.state() {
         .ProjectOverview { .. } => true,
         _ => false,
@@ -107,26 +180,41 @@ fn on_key(mut s: UiState, ev: terminal.Event) -> tui.Action {
     }
     if tui.matches_chord(tui.chord('k', 0), ev) { return update(mut s, .Up) }
     if tui.matches_chord(tui.chord('j', 0), ev) { return update(mut s, .Down) }
+    if tui.matches_chord(tui.chord('a', 0), ev) && !overview {
+        return update(mut s, .Add)
+    }
+    if tui.matches_chord(tui.chord('r', 0), ev) && !overview {
+        return update(mut s, .Remove)
+    }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && !overview {
         return update(mut s, .Open)
     }
     .None
 }
 
-pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } fails { std.sys.IoError, std.NotFound } {
         let config = tui.RunConfig { title: "Blood Workbench", tick_ms: 0 }
         let rt = tui.Runtime.new<UiMsg>(100, 32, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
         let wake = terminal.WakeChannel.open()
         defer terminal.WakeChannel.close(move wake)
         let inbox = std.sync.Channel.new<UiMsg>(16)
         defer std.sync.Channel.release(inbox)
-        let state = UiState { app, selected: 0 }
+        let state = UiState {
+            app,
+            selected: 0,
+            mode: .Selector,
+            path_input: tui.TextInputState.single_line(),
+            dirty: false,
+        }
         let status = tui.run(
             mut rt, mut state, config, wake, inbox,
-            { mut s, mut v => draw(s, mut v) },
+            { mut s, mut v => draw(mut s, mut v) },
             { mut s, move msg => update(mut s, msg) },
             { mut s, ev, _ => on_key(mut s, ev) },
         )
+        if state.dirty {
+            save_registry(state.app.registry_path, state.app.registry)?
+        }
         if status == 0 { 0 } else { 1 }
 }
 
@@ -136,7 +224,7 @@ test "selector starts on the first project" {
         registry: ProjectRegistry.new(),
         registry_path: "/tmp/blood-workbench-test/projects.json",
     }
-    let state = UiState { app, selected: 0 }
+    let state = test_ui_state(move app)
     assert state.selected == 0
 }
 
@@ -148,7 +236,7 @@ test "headless selector renders a registered project" {
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
     }
-    let state = UiState { app, selected: 0 }
+    let state = test_ui_state(move app)
     let harness = tui.TestApp.new<UiMsg>(100, 32)
     let _bytes = harness.draw({ mut v => draw_selector(state, mut v) })
     assert harness.contains("PROJECTS")
@@ -164,7 +252,7 @@ test "headless overview renders project details" {
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
     }
-    let state = UiState { app, selected: 0 }
+    let state = test_ui_state(move app)
     let harness = tui.TestApp.new<UiMsg>(100, 32)
     let _bytes = harness.draw({ mut v => draw_overview(state, mut v) })
     assert harness.contains("PROJECT OVERVIEW")
@@ -181,11 +269,56 @@ test "selector keyboard actions open and return from overview" {
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
     }
-    let state = UiState { app, selected: 0 }
+    let state = test_ui_state(move app)
     let action = update(mut state, .Open)
     assert action == .Redraw
     assert state.app.state() == .ProjectOverview { project_id: 1 }
     let action = update(mut state, .Back)
     assert action == .Redraw
     assert state.app.state() == .ProjectSelector
+}
+
+test "registration action adds a project and marks the registry dirty" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = test_ui_state(move app)
+    state.path_input.set_text(move "/tmp/demo")
+    let action = update(mut state, .Save)
+    assert action == .Redraw
+    assert state.app.registry_len() == 1
+    assert state.dirty
+    assert state.mode == .Selector
+}
+
+test "remove action removes the selected project and marks the registry dirty" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectSelector,
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = test_ui_state(move app)
+    let action = update(mut state, .Remove)
+    assert action == .Redraw
+    assert state.app.registry_len() == 0
+    assert state.dirty
+}
+
+test "headless registration screen shows the path field" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Registering
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_register(mut state, mut v) })
+    assert harness.contains("REGISTER PROJECT")
+    assert harness.contains("Working directory")
+    assert harness.contains("/absolute/path")
 }
