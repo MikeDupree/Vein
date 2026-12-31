@@ -1,0 +1,85 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="Vein — the developer workbench" width="640">
+</p>
+
+# Vein
+
+Vein is a project-centric terminal workbench for AI-assisted development. It brings project selection, session context, and existing development tools together without trying to replace the agent, editor, shell, or Git client you already use.
+
+> Orchestrate agents, manage sessions, preserve context, and keep your projects close at hand.
+
+## Status
+
+Vein is an early MVP built in [Blood](https://github.com/anomalyco/blood). The current vertical slice loads a persisted project registry and provides a keyboard-driven project selector and overview screen. The project is actively being developed in public.
+
+## Current functionality
+
+- Blood package and executable entry point.
+- JSON project registry under the user's configuration directory.
+- Stable project IDs with registration, lookup, and removal domain operations.
+- Startup registry loading with first-run handling.
+- Project selector with J/K navigation.
+- Enter-to-open project overview and Escape-to-back navigation.
+- Headless TUI rendering and interaction coverage through `tui.TestApp`.
+
+The selector currently displays an empty state when no projects are registered. Registration controls, Git status, external tool launching, and session context persistence are tracked in the [open issues](https://github.com/MikeDupree/bloodbench/issues).
+
+## MVP workflow
+
+The intended workflow is:
+
+1. Start Vein.
+2. Select or register a project directory.
+3. Review project status and resumable context.
+4. Launch an agent, terminal, Neovim, or lazygit in that directory.
+5. Return to Vein after the external tool exits.
+6. End the session and save a concise resume context.
+
+## Quick start
+
+Requirements:
+
+- Blood 0.0.28 or the compatible toolchain declared by the package.
+- A macOS terminal with a true-colour capable TUI.
+
+From the repository:
+
+```sh
+blood check
+blood test
+blood run
+```
+
+Current controls:
+
+- `j` / `k` — move through projects
+- `Enter` — open the selected project
+- `Esc` — return to the selector or quit
+- `q` — quit
+
+## Project layout
+
+- [`main.blood`](main.blood) — application state machine and entry point
+- [`app.blood`](app.blood) — controller and registry lifecycle
+- [`ui.blood`](ui.blood) — selector, overview, and TUI event handling
+- [`project.blood`](project.blood) — project domain model
+- [`registry.blood`](registry.blood) — in-memory project registry
+- [`registry_store.blood`](registry_store.blood) — JSON persistence
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — technical architecture and MVP boundaries
+- [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — product context and design direction
+- [`docs/VEIN-DESIGN.md`](docs/VEIN-DESIGN.md) — visual identity and UX principles
+
+## Roadmap
+
+The current work is tracked in GitHub issues:
+
+- [Project registration and removal controls](https://github.com/MikeDupree/bloodbench/issues/1)
+- [Headless UX coverage](https://github.com/MikeDupree/bloodbench/issues/2)
+- [Friendly project and registry errors](https://github.com/MikeDupree/bloodbench/issues/3)
+- [Git status provider](https://github.com/MikeDupree/bloodbench/issues/4)
+- [External process launcher](https://github.com/MikeDupree/bloodbench/issues/5)
+- [Project context and session summaries](https://github.com/MikeDupree/bloodbench/issues/6)
+
+## Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before making changes. Work is issue-scoped and enters `main` through an approved pull request.
