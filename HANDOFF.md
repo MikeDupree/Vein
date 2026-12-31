@@ -92,7 +92,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 28 tests passed
+- `blood test` — 29 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.

@@ -61,7 +61,7 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
                 }
             }
             v.text("", height: .Fill)
-            v.text("J / K  move    Enter  open    A  add    R  remove", foreground: th.quiet.foreground, dim: true)
+            v.text("J / K or arrows  move    Enter  open    A  add    R  remove", foreground: th.quiet.foreground, dim: true)
             v.text("Q / Esc  quit", foreground: th.quiet.foreground, dim: true)
         }
     }
@@ -85,10 +85,11 @@ fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
                         v.text("${marker}${suggestion}", foreground: if index == s.suggestion_index { th.title.foreground } else { th.text.foreground })
                     }
                 }
-                v.text("Tab  complete", foreground: th.quiet.foreground, dim: true)
+            } else {
+                v.text("No suggestions. Set projects.root in settings.json for autocomplete.", foreground: th.quiet.foreground, dim: true)
             }
             v.text("", height: .Fill)
-            v.text("Enter  save    Esc  cancel", foreground: th.quiet.foreground, dim: true)
+            v.text("Type a path    Tab  complete    Enter  save    Esc  cancel", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -216,6 +217,8 @@ fn on_key(mut s: UiState, ev: terminal.Event) -> tui.Action {
     }
     if tui.matches_chord(tui.chord('k', 0), ev) { return update(mut s, .Up) }
     if tui.matches_chord(tui.chord('j', 0), ev) { return update(mut s, .Down) }
+    if tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) { return update(mut s, .Up) }
+    if tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) { return update(mut s, .Down) }
     if tui.matches_chord(tui.chord('a', 0), ev) && !overview {
         return update(mut s, .Add)
     }
@@ -323,6 +326,26 @@ test "selector keyboard actions open and return from overview" {
     assert state.app.state() == .ProjectSelector
 }
 
+test "selector navigation changes the selected project" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("first", "/tmp/first")
+    let registry = registry.register("second", "/tmp/second")
+    let app = AppController {
+        state: .ProjectSelector,
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    let action = update(mut state, .Down)
+    assert action == tui.Action.Redraw
+    assert state.selected == 1
+    let action = update(mut state, .Up)
+    assert action == tui.Action.Redraw
+    assert state.selected == 0
+}
+
 test "registration action adds a project and marks the registry dirty" {
     let app = AppController {
         state: .ProjectSelector,
@@ -372,6 +395,7 @@ test "headless registration screen shows the path field" {
     assert harness.contains("REGISTER PROJECT")
     assert harness.contains("Working directory")
     assert harness.contains("/absolute/path")
+    assert harness.contains("Set projects.root")
 }
 
 test "registration input accepts printable keys" {

@@ -54,7 +54,7 @@ blood run
 
 Current controls:
 
-- `j` / `k` — move through projects
+- `j` / `k` or arrow keys — move through projects
 - `Enter` — open the selected project
 - `a` — add a project
 - `r` — remove the selected project from the registry
