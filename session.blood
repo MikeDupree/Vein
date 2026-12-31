@@ -1,0 +1,73 @@
+namespace blood_workbench
+
+@derive(Eq, Show, std.Json) pub struct SessionEvent {
+    kind: str,
+    summary: str,
+    timestamp: str,
+}
+
+@derive(Eq, Show, std.Json) pub struct SessionContext {
+    purpose: str,
+    status: str,
+    completed_work: str,
+    active_task: str,
+    decisions: str,
+    known_problems: str,
+    next_actions: str,
+    timestamp: str,
+}
+
+fn session_directory(project_dir: str) -> str {
+    std.path.join(project_dir, ".blood-workbench")
+}
+
+pub fn session_context_path(project_dir: str) -> str {
+    std.path.join(session_directory(project_dir), "context.md")
+}
+
+pub fn session_events_path(project_dir: str) -> str {
+    std.path.join(session_directory(project_dir), "session.jsonl")
+}
+
+pub fn save_session_context(project_dir: str, context: SessionContext) needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let directory = session_directory(project_dir)
+    std.sys.Fs.make_dir_all(directory)?
+    let contents = "# Vein session context\n\n## Purpose\n${context.purpose}\n\n## Status\n${context.status}\n\n## Completed work\n${context.completed_work}\n\n## Active task\n${context.active_task}\n\n## Decisions\n${context.decisions}\n\n## Known problems\n${context.known_problems}\n\n## Next actions\n${context.next_actions}\n\n## Updated\n${context.timestamp}\n"
+    std.sys.write_text(session_context_path(project_dir), contents)?
+}
+
+pub fn append_session_event(project_dir: str, event: SessionEvent) needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound, std.Malformed } {
+    let directory = session_directory(project_dir)
+    std.sys.Fs.make_dir_all(directory)?
+    let path = session_events_path(project_dir)
+    let existing = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
+    let contents = "${existing}${std.json.encode(event)}\n"
+    std.sys.write_text(path, contents)?
+}
+
+test "session storage paths are project local" {
+    assert session_context_path("/tmp/demo") == "/tmp/demo/.blood-workbench/context.md"
+    assert session_events_path("/tmp/demo") == "/tmp/demo/.blood-workbench/session.jsonl"
+}
+
+test "session context writes a human-readable snapshot and JSONL event" {
+    provide { std.sys.Host } {
+        let project_dir = "/tmp/blood-workbench-test/session-project"
+        let context = SessionContext {
+            purpose: "Prototype workbench",
+            status: "active",
+            completed_work: "Agent pane",
+            active_task: "Add persistence",
+            decisions: "Use project-local context",
+            known_problems: "None",
+            next_actions: "Build summary UI",
+            timestamp: "2026-12-31T00:00:00Z",
+        }
+        save_session_context(project_dir, context)?
+        append_session_event(project_dir, SessionEvent { kind: "session.opened", summary: "Project opened", timestamp: context.timestamp.clone() })?
+        assert std.sys.Fs.read_text(session_context_path(project_dir))?.contains("# Vein session context")
+        let events = std.sys.Fs.read_text(session_events_path(project_dir))?
+        assert events.contains("session.opened")
+        assert events.ends_with("\n")
+    }
+}
