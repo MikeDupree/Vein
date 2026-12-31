@@ -23,6 +23,17 @@ pub fn ProjectRegistry.register(move registry: ProjectRegistry, name: str, worki
     registry
 }
 
+pub fn ProjectRegistry.remove_by_id(move registry: ProjectRegistry, id: u64) -> ProjectRegistry {
+    let next_id = registry.next_id
+    let remaining = Vec.new()
+    for project in registry.projects {
+        if project.id != id {
+            remaining.push(project.clone())
+        }
+    }
+    ProjectRegistry { projects: remaining, next_id }
+}
+
 pub fn ProjectRegistry.get(registry: ProjectRegistry, index: u64) -> Option<Project> {
     registry.projects.get_cloned(index)
 }
@@ -55,4 +66,16 @@ test "register assigns stable increasing ids" {
 test "registry lookup returns none for an unknown id" {
     let registry = ProjectRegistry.new()
     assert registry.find_by_id(99).is_none()
+}
+
+test "removing a project keeps other projects and the next id" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("first", "/tmp/first")
+    let registry = registry.register("second", "/tmp/second")
+    let registry = registry.remove_by_id(1)
+    assert registry.len() == 1
+    assert registry.find_by_id(1).is_none()
+    assert registry.find_by_id(2).is_some()
+    let registry = registry.register("third", "/tmp/third")
+    assert registry.find_by_id(3).is_some()
 }
