@@ -74,12 +74,17 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 - `config.blood` resolves `XDG_CONFIG_HOME` when set, otherwise falls back to `$HOME/.config`.
 - The registry path is `<config-root>/blood-workbench/projects.json`.
 
+### Application controller
+
+- `app.blood` defines `AppController` with startup loading, project registration/removal persistence, and state dispatch.
+- Registration validates the working directory through the filesystem before writing the registry.
+
 ## Verification status
 
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 13 tests passed
+- `blood test` — 14 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.
@@ -94,13 +99,12 @@ The latest checks passed:
 
 ## Next work sequence
 
-1. Wire registry load/save into application startup and registration flow.
-2. Add project-directory validation and friendly errors.
-3. Resolve/add the Blood `tui` dependency when package access is available.
-4. Build the first interactive selector and overview screens.
-5. Add Git status through a subprocess, keeping Git failures non-blocking.
-6. Add process launching for Neovim, lazygit, shell, and configurable agent command.
-7. Add project-local `.blood-workbench/context.md` and `session.jsonl` persistence.
-8. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
+1. Resolve/add the Blood `tui` dependency when package access is available.
+2. Build the first interactive selector and overview screens.
+3. Add friendly project-directory errors.
+4. Add Git status through a subprocess, keeping Git failures non-blocking.
+5. Add process launching for Neovim, lazygit, shell, and configurable agent command.
+6. Add project-local `.blood-workbench/context.md` and `session.jsonl` persistence.
+7. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
 
 The initial shell, navigation fix, configuration helper, and registry persistence improvements are now committed. Inspect `git status` before beginning the next feature slice.

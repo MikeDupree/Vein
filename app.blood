@@ -1,0 +1,53 @@
+namespace blood_workbench
+
+pub struct AppController {
+    state: AppState,
+    registry: ProjectRegistry,
+    registry_path: str,
+}
+
+pub fn AppController.start() -> AppController needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    let path = default_registry_path()
+    let registry = load_registry_or_empty(path)?
+    AppController {
+        state: .ProjectSelector,
+        registry,
+        registry_path: path,
+    }
+}
+
+pub fn AppController.state(controller: AppController) -> AppState {
+    controller.state
+}
+
+pub fn AppController.registry_len(controller: AppController) -> u64 {
+    controller.registry.len()
+}
+
+pub fn AppController.register_project(move controller: AppController, name: str, working_dir: str) -> AppController needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    let _entries = std.sys.Fs.list(working_dir)?
+    controller.registry = controller.registry.register(name, working_dir)
+    save_registry(controller.registry_path, controller.registry)?
+    controller
+}
+
+pub fn AppController.remove_project(move controller: AppController, project_id: u64) -> AppController needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    controller.registry = controller.registry.remove_by_id(project_id)
+    save_registry(controller.registry_path, controller.registry)?
+    controller
+}
+
+pub fn AppController.dispatch(move controller: AppController, action: Action) -> AppController {
+    controller.state = transition(controller.state, action)
+    controller
+}
+
+test "controller dispatch preserves the selected project" {
+    let controller = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let controller = controller.dispatch(.SelectProject { project_id: 7 })
+    assert controller.state() == .ProjectOverview { project_id: 7 }
+}
