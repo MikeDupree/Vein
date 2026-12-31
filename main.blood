@@ -31,8 +31,8 @@ pub fn transition(state: AppState, action: Action) -> AppState {
         (.ProjectOverview, .Back) => .ProjectSelector,
         (.Launching { project_id, .. }, .ExternalProcessExited) => .ProjectOverview { project_id },
         (.Launching { project_id, .. }, .Back) => .ProjectOverview { project_id },
-        (.SessionSummary, .SaveSession) => .ProjectSelector,
-        (.SessionSummary, .Back) => .ProjectOverview { project_id: 0 },
+        (.SessionSummary { .. }, .SaveSession) => .ProjectSelector,
+        (.SessionSummary { project_id }, .Back) => .ProjectOverview { project_id },
         (current, _) => current,
     }
 }
@@ -55,4 +55,10 @@ test "launching a tool returns to the overview" {
 test "escape backs out of the project overview" {
     let state = transition(.ProjectOverview { project_id: 7 }, .Back)
     assert state == .ProjectSelector
+}
+
+test "back from session summary preserves the project" {
+    let state = transition(.ProjectOverview { project_id: 7 }, .EndSession)
+    let returned = transition(state, .Back)
+    assert returned == .ProjectOverview { project_id: 7 }
 }

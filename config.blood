@@ -1,0 +1,31 @@
+namespace blood_workbench
+
+pub fn registry_path(config_home: str, home: str) -> str {
+    let root = if config_home.is_empty() {
+        std.path.join(home, ".config")
+    } else {
+        config_home.clone()
+    }
+    let directory = std.path.join(root, "blood-workbench")
+    std.path.join(directory, "projects.json")
+}
+
+pub fn default_registry_path() -> str needs { std.sys.Env } {
+    let config_home = match std.sys.Env.var("XDG_CONFIG_HOME") {
+        .Some(value) => value,
+        .None => "",
+    }
+    let home = match std.sys.Env.var("HOME") {
+        .Some(value) => value,
+        .None => ".",
+    }
+    registry_path(config_home, home)
+}
+
+test "registry path uses XDG config home when present" {
+    assert registry_path("/config", "/Users/demo") == "/config/blood-workbench/projects.json"
+}
+
+test "registry path falls back to home config directory" {
+    assert registry_path("", "/Users/demo") == "/Users/demo/.config/blood-workbench/projects.json"
+}
