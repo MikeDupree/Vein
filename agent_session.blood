@@ -1,0 +1,100 @@
+namespace blood_workbench
+
+@derive(Eq, Show)
+enum AgentCommand {
+    Start { working_dir: str, rows: u16, cols: u16 },
+    Input { text: str },
+    Resize { rows: u16, cols: u16 },
+    Stop,
+}
+
+fn agent_worker(
+    commands: std.sync.Channel<AgentCommand>,
+    output: std.sync.Sink<UiMsg>,
+    waker: terminal.Waker,
+) needs { pty.PtySys, std.os.Libc, terminal.TermWakeSys } {
+    let command = try { commands.recv()? } catch {
+        std.sync.ChannelClosed {} => return,
+    }
+    let AgentCommand.Start { working_dir, rows, cols } = command else { return }
+    let options = pty.SpawnOptions {
+        cwd: working_dir,
+        size: pty.WinSize.new(rows, cols),
+    }
+    let child: pty.Pty = try { pty.Pty.spawn("codex", [], options)? } catch {
+        std.sys.IoError { .. } => {
+            let _ = output.try_send(.AgentExited { status: "Could not start codex" })
+            let _ = waker.wake()
+            return
+        }
+    }
+    run_agent_process(move child, commands, output, waker)
+}
+
+fn stop_agent(move child: pty.Pty) needs { pty.PtySys, std.os.Libc } {
+    let _ = pty.Pty.kill_and_close(move child)
+}
+
+fn finish_agent(move child: pty.Pty) -> str needs { pty.PtySys, std.os.Libc } {
+    let status = pty.Pty.close(move child)
+    if status.is_success() { "Exited 0" } else { "Exited" }
+}
+
+fn report_exit(move child: pty.Pty, output: std.sync.Sink<UiMsg>, waker: terminal.Waker) needs { pty.PtySys, std.os.Libc, terminal.TermWakeSys } {
+    let label = finish_agent(move child)
+    let _ = output.try_send(.AgentExited { status: label })
+    let _ = waker.wake()
+}
+
+fn run_agent_process(
+    move child: pty.Pty,
+    commands: std.sync.Channel<AgentCommand>,
+    output: std.sync.Sink<UiMsg>,
+    waker: terminal.Waker,
+) needs { pty.PtySys, std.os.Libc, terminal.TermWakeSys } {
+    let buffer = std.bytes.Bytes.new()
+    let stopping = false
+    let stop_requested = false
+    while !stopping {
+        let read_result = try { child.read_within(mut buffer, std.time.millis(20i64))? } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if read_result > 0u64 {
+            let text = std.text.from_utf8_lossy(buffer.view_of())
+            buffer.clear()
+            let _ = output.try_send(.AgentOutput { text })
+            let _ = waker.wake()
+        }
+        if child.is_eof() { break }
+        loop {
+            let next = commands.try_recv()
+            match next {
+                .Ok(.Input { text }) => {
+                    let bytes = std.bytes.of_str(text)
+                    let _ = try { child.write_all(bytes.view_of())? } catch { std.sys.IoError { .. } => () }
+                }
+                .Ok(.Resize { rows, cols }) => {
+                    let _ = try { child.resize(pty.WinSize.new(rows, cols))? } catch { std.sys.IoError { .. } => () }
+                }
+                .Ok(.Stop) => {
+                    stop_requested = true
+                    break
+                }
+                .Ok(.Start { .. }) => (),
+                .Err(.Empty) => break,
+                .Err(.Closed) => {
+                    stop_requested = true
+                    break
+                }
+            }
+        }
+    }
+    if stop_requested {
+        stop_agent(move child)
+        let _ = output.try_send(.AgentExited { status: "Stopped" })
+        let _ = waker.wake()
+        return
+    }
+    report_exit(move child, output, waker)
+    return
+}
