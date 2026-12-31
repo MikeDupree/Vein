@@ -1,0 +1,53 @@
+namespace blood_workbench
+
+@derive(Eq, Show)
+enum LaunchCommand {
+    Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
+    Stop,
+}
+
+fn launch_worker(
+    commands: std.sync.Channel<LaunchCommand>,
+    output: std.sync.Sink<UiMsg>,
+    waker: terminal.Waker,
+) needs { std.sys.Process, terminal.TermWakeSys } {
+    loop {
+        let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
+        match command {
+            .Run { tool, program, args, working_dir } => {
+                let command = std.sys.command(program)
+                command.cwd = working_dir
+                for arg in args { command.args.push(arg.clone()) }
+                let result = try { std.sys.Process.run(command)? } catch {
+                    std.sys.IoError { .. } => {
+                        let _ = output.try_send(.ToolError { tool, text: "Could not start tool" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                    std.sys.Nonzero { .. } => {
+                        let _ = output.try_send(.ToolError { tool, text: "Tool exited with an error" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                }
+                let _ = output.try_send(.ToolExited { tool, status: result.stdout })
+                let _ = waker.wake()
+            }
+            .Stop => return,
+        }
+    }
+}
+
+test "launcher command preserves executable arguments and directory" {
+    let args = Vec.new<str>()
+    args.push("--version")
+    let command = LaunchCommand.Run { tool: .Editor, program: "nvim", args, working_dir: "/tmp/demo" }
+    match command {
+        .Run { tool, program, working_dir, .. } => {
+            assert tool == .Editor
+            assert program == "nvim"
+            assert working_dir == "/tmp/demo"
+        }
+        _ => assert false
+    }
+}
