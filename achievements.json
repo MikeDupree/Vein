@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "achievements": [
+    {
+      "id": "project-foundation",
+      "title": "Vein project foundation established",
+      "description": "The Blood package, executable entry point, repository workflow, and initial architecture are in place.",
+      "category": "foundation",
+      "status": "completed",
+      "date": "2026-12-31",
+      "evidence": null
+    },
+    {
+      "id": "project-management",
+      "title": "Projects can be registered and managed",
+      "description": "Vein persists projects with stable IDs and provides selector, registration, removal, and overview flows.",
+      "category": "workspace",
+      "status": "completed",
+      "date": "2026-12-31",
+      "evidence": [
+        {
+          "label": "Project controls",
+          "url": "https://github.com/MikeDupree/bloodbench/pull/12"
+        }
+      ]
+    },
+    {
+      "id": "pty-feasibility",
+      "title": "Embedded agent terminal feasibility proven",
+      "description": "Blood can spawn an interactive child in a PTY, forward input, decode terminal output, and observe clean exit.",
+      "category": "agent",
+      "status": "completed",
+      "date": "2026-12-31",
+      "evidence": [
+        {
+          "label": "Embedded PTY spike",
+          "url": "https://github.com/MikeDupree/bloodbench/pull/18"
+        }
+      ]
+    }
+  ]
+}
