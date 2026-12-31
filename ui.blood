@@ -139,3 +139,53 @@ test "selector starts on the first project" {
     let state = UiState { app, selected: 0 }
     assert state.selected == 0
 }
+
+test "headless selector renders a registered project" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectSelector,
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = UiState { app, selected: 0 }
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_selector(state, mut v) })
+    assert harness.contains("PROJECTS")
+    assert harness.contains("demo — /tmp/demo")
+    assert harness.contains("J / K")
+}
+
+test "headless overview renders project details" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectOverview { project_id: 1 },
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = UiState { app, selected: 0 }
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_overview(state, mut v) })
+    assert harness.contains("PROJECT OVERVIEW")
+    assert harness.contains("/tmp/demo")
+    assert harness.contains("Editor: nvim")
+    assert harness.contains("Git: lazygit")
+}
+
+test "selector keyboard actions open and return from overview" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectSelector,
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+    }
+    let state = UiState { app, selected: 0 }
+    let action = update(mut state, .Open)
+    assert action == .Redraw
+    assert state.app.state() == .ProjectOverview { project_id: 1 }
+    let action = update(mut state, .Back)
+    assert action == .Redraw
+    assert state.app.state() == .ProjectSelector
+}
