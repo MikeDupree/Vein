@@ -13,9 +13,9 @@ enum UiMsg {
     AgentOutput { text: str },
     AgentExited { status: str },
     AgentScan { agents: AgentAvailability },
-    NativeAgentResponse { text: str },
-    NativeAgentError { text: str },
-    NativeAgentReady,
+    AgentResponse { text: str },
+    AgentError { text: str },
+    AgentReady,
     Quit,
 }
 
@@ -255,17 +255,17 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agents = agents.clone()
             .Redraw
         }
-        .NativeAgentResponse { text } => {
+        .AgentResponse { text } => {
             s.agent_responses.push(text.clone())
             s.agent_status = "Response received"
             .Redraw
         }
-        .NativeAgentError { text } => {
+        .AgentError { text } => {
             s.agent_responses.push("Error: ${text}")
             s.agent_status = "Agent error"
             .Redraw
         }
-        .NativeAgentReady => {
+        .AgentReady => {
             s.agent_status = "Ready"
             .Redraw
         }
@@ -286,7 +286,7 @@ fn send_agent_key(commands: std.sync.Sink<AgentCommand>, ev: terminal.Event) {
     let _ = commands.try_send(.Input { text })
 }
 
-fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentCommand>, setup_commands: std.sync.Sink<SetupCommand>, native_commands: std.sync.Sink<NativeAgentCommand>) -> tui.Action {
+fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentCommand>, setup_commands: std.sync.Sink<SetupCommand>, agent_commands: std.sync.Sink<AgentServiceCommand>) -> tui.Action {
     if s.mode == .Setup {
         if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
             return .Quit
@@ -314,7 +314,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             .Submit => {
                 let prompt = s.agent_prompt.text()
                 if prompt.is_empty() { return .None }
-                let _ = native_commands.try_send(.Prompt { text: prompt.clone() })
+                let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
                 s.agent_responses.push("> ${prompt}")
                 s.agent_prompt.clear()
                 s.agent_status = "Working"
@@ -367,7 +367,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview {
         let Some(project) = selected_project(s) else { return .None }
-        let _ = native_commands.try_send(.Start { program: s.agents.preferred_path(), working_dir: project.working_dir })
+        let _ = agent_commands.try_send(.Start { provider: .Codex, program: s.agents.preferred_path(), working_dir: project.working_dir })
         s.agent_focused = true
         s.agent_started = true
         s.agent_status = "Starting codex"
@@ -399,10 +399,10 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         let setup_command_sink = setup_commands.sink()
         let setup_event_commands = setup_command_sink.share()
         let setup_output_sink = inbox.sink()
-        let native_commands = std.sync.Channel.new<NativeAgentCommand>(8)
-        let native_command_sink = native_commands.sink()
-        let native_event_commands = native_command_sink.share()
-        let native_output_sink = inbox.sink()
+        let agent_commands = std.sync.Channel.new<AgentServiceCommand>(8)
+        let agent_command_sink = agent_commands.sink()
+        let agent_event_commands = agent_command_sink.share()
+        let agent_output_sink = inbox.sink()
         let waker = wake.waker()
         let state = UiState {
             app,
@@ -429,13 +429,13 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
                 setup_worker(setup_commands, setup_output_sink, path_env, waker)
             }
             let native_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
-                native_agent_worker(native_commands, native_output_sink, waker, home)
+                agent_service_worker(agent_commands, agent_output_sink, waker, home)
             }
             status = tui.run(
                 mut rt, mut state, config, wake, inbox,
                 { mut s, mut v => draw(mut s, mut v) },
                 { mut s, move msg => update(mut s, msg) },
-                { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, native_event_commands) },
+                { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, agent_event_commands) },
             )
             std.sync.Sink.release(move event_commands)
             let _ = command_sink.try_send(.Stop)
@@ -445,16 +445,16 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             std.sync.Sink.release(move setup_event_commands)
             std.sync.Sink.release(move setup_command_sink)
             std.tasks.Task.join_ok<()> (move setup_worker_task)
-            let _ = native_command_sink.try_send(.Stop)
-            std.sync.Sink.release(move native_event_commands)
-            std.sync.Sink.release(move native_command_sink)
+            let _ = agent_command_sink.try_send(.Stop)
+            std.sync.Sink.release(move agent_event_commands)
+            std.sync.Sink.release(move agent_command_sink)
             std.tasks.Task.join_ok<()> (move native_worker_task)
             std.sync.Channel.release(move commands)
             std.sync.Sink.release(move output_sink)
             std.sync.Channel.release(move setup_commands)
             std.sync.Sink.release(move setup_output_sink)
-            std.sync.Channel.release(move native_commands)
-            std.sync.Sink.release(move native_output_sink)
+            std.sync.Channel.release(move agent_commands)
+            std.sync.Sink.release(move agent_output_sink)
         }
         if state.dirty {
             save_registry(state.app.registry_path, state.app.registry)?
@@ -528,7 +528,7 @@ test "startup setup screen enters the workspace only after readiness" {
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
     let setup_sink = setup_commands.sink()
-    let native_commands = std.sync.Channel.new<NativeAgentCommand>(1u64)
+    let native_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
     let native_sink = native_commands.sink()
     let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
     let action = on_key(mut state, enter, command_sink, setup_sink, native_sink)
@@ -598,14 +598,17 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
     let setup_sink = setup_commands.sink()
-    let native_commands = std.sync.Channel.new<NativeAgentCommand>(1u64)
+    let native_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
     let native_sink = native_commands.sink()
     let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
     let action = on_key(mut state, enter, command_sink, setup_sink, native_sink)
     assert action == .Redraw
     assert state.agent_focused
     match native_commands.try_recv() {
-        .Ok(.Start { working_dir, .. }) => assert working_dir == "/tmp/demo"
+        .Ok(.Start { provider, working_dir, .. }) => {
+            assert provider == AgentProvider.Codex
+            assert working_dir == "/tmp/demo"
+        }
         _ => assert false
     }
     let escape = terminal.Event.Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ESCAPE, us_key: .None }
@@ -632,7 +635,7 @@ test "agent output is decoded into the visible Codex pane" {
     }
     let state = test_ui_state(move app)
     state.agent_started = true
-    let action = update(mut state, .NativeAgentResponse { text: "hello from codex" })
+    let action = update(mut state, .AgentResponse { text: "hello from codex" })
     assert action == .Redraw
     let harness = tui.TestApp.new<UiMsg>(100, 32)
     let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
@@ -658,7 +661,7 @@ test "agent composer submits prompt text to the native worker" {
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
     let setup_sink = setup_commands.sink()
-    let native_commands = std.sync.Channel.new<NativeAgentCommand>(1u64)
+    let native_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
     let native_sink = native_commands.sink()
     let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
     let action = on_key(mut state, enter, command_sink, setup_sink, native_sink)
@@ -781,7 +784,7 @@ test "registration input accepts printable keys" {
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
     let setup_sink = setup_commands.sink()
-    let native_commands = std.sync.Channel.new<NativeAgentCommand>(1u64)
+    let native_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
     let native_sink = native_commands.sink()
     let action = on_key(mut state, event, command_sink, setup_sink, native_sink)
     std.sync.Sink.release(move command_sink)
@@ -811,7 +814,7 @@ test "tab completes a configured project suggestion" {
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
     let setup_sink = setup_commands.sink()
-    let native_commands = std.sync.Channel.new<NativeAgentCommand>(1u64)
+    let native_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
     let native_sink = native_commands.sink()
     let action = on_key(mut state, event, command_sink, setup_sink, native_sink)
     std.sync.Sink.release(move command_sink)
