@@ -1,0 +1,106 @@
+namespace blood_workbench
+
+@derive(Eq, Show)
+enum NativeAgentCommand {
+    Start { program: str, working_dir: str },
+    Prompt { text: str },
+    Stop,
+}
+
+fn json_agent_text(line: str) -> Option<str> fails { std.json.Bad } {
+    let line_bytes = std.bytes.of_str(line)
+    let root = std.json.Cursor.new(line_bytes.view_of())
+    let Some(item) = root.get_field("item")? else { return .None }
+    let kind = item.str_or("type", "")?
+    if kind != "agent_message" { return .None }
+    item.opt_str("text")?
+}
+
+fn run_native_prompt(program: str, working_dir: str, prompt: str, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+    let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
+        std.path.join(home, working_dir[2..].clone())
+    } else {
+        working_dir
+    }
+    let command = std.sys.command(program)
+    command.cwd = resolved_working_dir.clone()
+    command.args.push("exec")
+    command.args.push("--json")
+    command.args.push("--cd")
+    command.args.push(resolved_working_dir.clone())
+    command.args.push("-")
+    let child = try { std.sys.spawn_io(command, std.sys.SpawnOptions.piped())? } catch {
+        std.sys.IoError { .. } => {
+            let _ = output.try_send(.NativeAgentError { text: "Could not start codex exec" })
+            let _ = waker.wake()
+            return
+        }
+    }
+    let prompt_bytes = std.bytes.of_str(prompt)
+    prompt_bytes.push_byte('\n')
+    let _ = try { child.write_all(prompt_bytes.view_of())? } catch {
+        std.sys.IoError { .. } => {
+            let _ = child.abort()
+            let _ = output.try_send(.NativeAgentError { text: "Could not send prompt to codex" })
+            let _ = waker.wake()
+            return
+        }
+    }
+    child.close_stdin()
+    let bytes = std.bytes.Bytes.new()
+    let _ = try {
+        while child.read_stdout_some(mut bytes)? > 0u64 { () }
+    } catch { std.sys.IoError { .. } => () }
+    let _ = try { let _out = std.sys.IoChild.close(move child)?; () } catch { std.sys.IoError { .. } => () }
+    let raw = std.text.from_utf8_lossy(bytes.view_of())
+    let found = false
+    for line in std.text.lines(raw) {
+        let text = try { json_agent_text(line)? } catch { std.json.Bad { .. } => .None }
+        let Some(text) = text else { continue }
+        found = true
+        let _ = output.try_send(.NativeAgentResponse { text })
+        let _ = waker.wake()
+    }
+    if !found {
+        let _ = output.try_send(.NativeAgentError { text: "Codex returned no agent message" })
+        let _ = waker.wake()
+    }
+    let _ = output.try_send(.NativeAgentReady)
+    let _ = waker.wake()
+}
+
+fn native_agent_worker(
+    commands: std.sync.Channel<NativeAgentCommand>,
+    output: std.sync.Sink<UiMsg>,
+    waker: terminal.Waker,
+    home: str,
+) needs { std.sys.Process, terminal.TermWakeSys } {
+    let program = ""
+    let working_dir = ""
+    loop {
+        let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
+        match command {
+            .Start { program: next_program, working_dir: next_dir } => {
+                program = next_program
+                working_dir = next_dir
+                let _ = output.try_send(.NativeAgentReady)
+                let _ = waker.wake()
+            }
+            .Prompt { text } => {
+                if program.is_empty() || working_dir.is_empty() {
+                    let _ = output.try_send(.NativeAgentError { text: "Agent is not configured" })
+                    let _ = waker.wake()
+                } else {
+                    run_native_prompt(program.clone(), working_dir.clone(), text, output, waker, home.clone())
+                }
+            }
+            .Stop => return,
+        }
+    }
+}
+
+test "native JSONL parser extracts only agent messages" {
+    let text = json_agent_text("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"hello from codex\"}}")?
+    assert text == .Some("hello from codex")
+    assert json_agent_text("{\"type\":\"turn.completed\"}")? is .None
+}
