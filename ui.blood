@@ -32,6 +32,7 @@ struct UiState {
     selected: u64,
     mode: UiMode,
     path_input: tui.TextInputState,
+    picker_active: bool,
     suggestion_index: u64,
     agent_terminal: AgentTerminal,
     agent_focused: bool,
@@ -55,6 +56,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         selected: 0,
         mode: .Selector,
         path_input: tui.TextInputState.single_line(),
+        picker_active: false,
         suggestion_index: 0,
         agent_terminal: AgentTerminal.new(20u64, 96u64),
         agent_focused: false,
@@ -124,7 +126,7 @@ fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
             tui.text_input(mut v, "path", mut s.path_input, "/absolute/path")
             let suggestions = s.app.suggestions()
             if suggestions.len() > 0 {
-                v.text("Suggestions", foreground: th.accent.foreground, bold: true)
+                v.text("Directory picker${if s.picker_active { " — choose a folder" } else { " — autocomplete" }}", foreground: th.accent.foreground, bold: true)
                 for index in 0..suggestions.len() {
                     let Some(suggestion) = suggestions.get_view(index) else { continue }
                     let query = s.path_input.text()
@@ -134,10 +136,11 @@ fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
                     }
                 }
             } else {
-                v.text("No suggestions. Set projects.root in settings.json for autocomplete.", foreground: th.quiet.foreground, dim: true)
+                v.text("No folders found. Set projects.root in ~/.config/vein.json.", foreground: th.quiet.foreground, dim: true)
             }
             v.text("", height: .Fill)
-            v.text("Type a path    Tab  complete    Enter  save    Esc  cancel", foreground: th.quiet.foreground, dim: true)
+            v.text("J / K  move    Enter  select / confirm    Tab  complete", foreground: th.quiet.foreground, dim: true)
+            v.text("Type a path manually    Esc  cancel", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -205,6 +208,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .Add => {
             s.mode = .Registering
             s.path_input.set_text(move s.app.settings.projects.root.clone())
+            s.picker_active = true
             s.suggestion_index = 0
             .Redraw
         }
@@ -221,6 +225,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.app = s.app.register_project_in_memory(path, path)
             s.selected = s.app.registry_len() - 1
             s.mode = .Selector
+            s.picker_active = false
             s.dirty = true
             .Redraw
         }
@@ -334,14 +339,47 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             return update(mut s, .Back)
         }
         if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            if s.picker_active {
+                let suggestions = s.app.suggestions()
+                if suggestions.len() > 0 {
+                    let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
+                    let Some(path) = suggestions.get_cloned(index) else { return .None }
+                    s.path_input.set_text(move path)
+                    s.picker_active = false
+                    return .Redraw
+                }
+            }
             return update(mut s, .Save)
         }
         if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
             return update(mut s, .Complete)
         }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.picker_active {
+                let suggestions = s.app.suggestions()
+                if s.suggestion_index + 1 < suggestions.len() { s.suggestion_index += 1 }
+                return .Redraw
+            }
+        }
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            if s.picker_active {
+                if s.suggestion_index > 0 { s.suggestion_index -= 1 }
+                return .Redraw
+            }
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.picker_active {
+            let suggestions = s.app.suggestions()
+            if suggestions.len() > 0 {
+                let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
+                let Some(path) = suggestions.get_cloned(index) else { return .None }
+                s.path_input.set_text(move path)
+                s.picker_active = false
+                return .Redraw
+            }
+        }
         let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
         return match s.path_input.handle_key(tui.KeyEvent { code, mods, kind }) {
-            .Changed => tui.Action.Redraw,
+            .Changed => { s.picker_active = false; tui.Action.Redraw },
             .Submit => update(mut s, .Save),
             .Cancel => update(mut s, .Back),
             .None => tui.Action.None,
@@ -416,6 +454,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             selected: 0,
             mode: .Setup,
             path_input: tui.TextInputState.single_line(),
+            picker_active: false,
             suggestion_index: 0,
             agent_terminal: AgentTerminal.new(20u64, 96u64),
             agent_focused: false,
@@ -740,6 +779,37 @@ test "registration action adds a project and marks the registry dirty" {
     assert state.app.registry_len() == 1
     assert state.dirty
     assert state.mode == .Selector
+}
+
+test "directory picker selects a configured-root suggestion before saving" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings { projects: ProjectSettings { root: "~/dev" }, agent: AgentSettings { command: "" } },
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Registering
+    state.app.suggestions.push("~/dev/github/example")
+    state.picker_active = true
+    let commands = std.sync.Channel.new<AgentCommand>(1u64)
+    let command_sink = commands.sink()
+    let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
+    let setup_sink = setup_commands.sink()
+    let agent_commands = std.sync.Channel.new<AgentServiceCommand>(1u64)
+    let agent_sink = agent_commands.sink()
+    let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
+    let action = on_key(mut state, enter, command_sink, setup_sink, agent_sink)
+    assert action == .Redraw
+    assert state.path_input.text() == "~/dev/github/example"
+    assert !state.picker_active
+    std.sync.Sink.release(move command_sink)
+    std.sync.Channel.release(move commands)
+    std.sync.Sink.release(move setup_sink)
+    std.sync.Channel.release(move setup_commands)
+    std.sync.Sink.release(move agent_sink)
+    std.sync.Channel.release(move agent_commands)
 }
 
 test "remove action removes the selected project and marks the registry dirty" {

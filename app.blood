@@ -39,7 +39,7 @@ fn project_suggestions(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } 
     }
     let entries = std.sys.Fs.list(expanded_root)?
     for entry in entries {
-        suggestions.push(std.path.join(expanded_root, entry.name))
+        suggestions.push(std.path.join(root, entry.name))
     }
     suggestions
 }
