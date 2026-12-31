@@ -1,0 +1,78 @@
+namespace blood_workbench
+
+/// A link or artifact that supports an achievement without coupling the data
+/// to a particular presentation surface.
+@derive(Eq, Show, std.Json) pub struct AchievementEvidence {
+    label: str,
+    url: str,
+}
+
+/// An append-only milestone in Vein's public project history.
+@derive(Eq, Show, std.Json) pub struct Achievement {
+    id: str,
+    title: str,
+    description: str,
+    category: str,
+    status: str,
+    date: str,
+    evidence: Option<Vec<AchievementEvidence>>,
+}
+
+/// Versioned document stored in `achievements.json`.
+@derive(Eq, Show, std.Json) pub struct AchievementDocument {
+    schema_version: u64,
+    achievements: Vec<Achievement>,
+}
+
+pub fn decode_achievements(contents: str) -> AchievementDocument fails { std.json.Bad } {
+    std.json.decode<AchievementDocument>(contents)?
+}
+
+pub fn AchievementDocument.len(document: AchievementDocument) -> u64 {
+    document.achievements.len()
+}
+
+test "achievement document decodes required fields and schema version" {
+    let document = decode_achievements(r#"{
+        "schema_version": 1,
+        "achievements": [{
+            "id": "first-project",
+            "title": "First project registered",
+            "description": "Vein can persist a project and reopen it.",
+            "category": "foundation",
+            "status": "completed",
+            "date": "2026-12-31",
+            "evidence": null
+        }]
+    }"#)?
+    assert document.schema_version == 1u64
+    assert document.len() == 1u64
+    assert document.achievements[0].id == "first-project"
+    assert document.achievements[0].evidence.is_none()
+}
+
+test "achievement evidence is optional but preserves links when present" {
+    let document = decode_achievements(r#"{
+        "schema_version": 1,
+        "achievements": [{
+            "id": "pty-spike",
+            "title": "Embedded PTY feasibility proven",
+            "description": "Blood can host an interactive child process.",
+            "category": "agent",
+            "status": "completed",
+            "date": "2026-12-31",
+            "evidence": [{
+                "label": "Pull request",
+                "url": "https://github.com/MikeDupree/bloodbench/pull/18"
+            }]
+        }]
+    }"#)?
+    match document.achievements[0].evidence {
+        .Some(evidence) => {
+            assert evidence.len() == 1u64
+            assert evidence[0].label == "Pull request"
+        }
+        .None => assert false
+    }
+}
+

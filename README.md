@@ -92,6 +92,16 @@ The root is read when Vein starts. In the registration screen, use `Tab` to comp
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — technical architecture and MVP boundaries
 - [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — product context and design direction
 - [`docs/VEIN-DESIGN.md`](docs/VEIN-DESIGN.md) — visual identity and UX principles
+- [`achievements.json`](achievements.json) — versioned, append-only project milestones
+
+## Achievement data contract
+
+`achievements.json` is presentation-agnostic source data for the future Vein
+project-growth page. Its top-level `schema_version` allows migrations, while
+each achievement uses a stable `id`, ISO-8601 `date`, and string `status` so
+the contract can grow without coupling the data to the TUI or a web framework.
+`evidence` is optional and contains `{ "label", "url" }` references when a
+milestone has a useful issue, pull request, or other artifact.
 
 ## Roadmap
 
