@@ -37,8 +37,11 @@ pub fn transition(state: AppState, action: Action) -> AppState {
     }
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("blood-workbench: application shell ready\n")?
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+        let app = AppController.start()?
+        run_tui(move app)
+    }
 }
 
 test "selecting a project opens its overview" {
