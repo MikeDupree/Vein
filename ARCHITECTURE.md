@@ -182,7 +182,7 @@ Git status is informational. Failure to run Git must not prevent opening or usin
 Default location:
 
 ```text
-~/.config/blood-workbench/projects.toml
+${XDG_CONFIG_HOME:-$HOME/.config}/blood-workbench/projects.json
 ```
 
 The registry contains project definitions and lightweight metadata. Writes should be atomic where practical: write a temporary file in the same directory, then replace the registry. A malformed registry should produce a recoverable error and should not overwrite the original file.

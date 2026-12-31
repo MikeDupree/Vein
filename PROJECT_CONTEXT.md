@@ -66,7 +66,7 @@ Do not build an AI model client, Git implementation, or full editor inside the f
 Keep the initial data model intentionally simple. A possible registry location is:
 
 ```text
-~/.config/blood-workbench/projects.toml
+${XDG_CONFIG_HOME:-$HOME/.config}/blood-workbench/projects.json
 ```
 
 Each project could contain:
