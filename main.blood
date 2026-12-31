@@ -38,7 +38,7 @@ pub fn transition(state: AppState, action: Action) -> AppState {
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks = std.tasks.PoolTasks } {
         let app = AppController.start()?
         run_tui(move app)?
     }
