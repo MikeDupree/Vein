@@ -3,7 +3,25 @@ namespace blood_workbench
 @derive(Eq, Show)
 enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
+    GitStatus { working_dir: str },
     Stop,
+}
+
+fn parse_git_status(text: str) -> ProjectStatus {
+    let branch = "unknown"
+    let dirty = false
+    let untracked_count = 0u64
+    for line in std.text.lines(text) {
+        if line.starts_with("## ") {
+            branch = line[3..].clone()
+            let at = try { branch.find("...")? } catch { std.NotFound { .. } => branch.len() }
+            if at < branch.len() { branch = branch[..at].clone() }
+        } else if !line.is_empty() {
+            dirty = true
+            if line.starts_with("??") { untracked_count += 1 }
+        }
+    }
+    ProjectStatus { branch, worktree: if dirty { .Dirty } else { .Clean }, untracked_count }
 }
 
 fn launch_worker(
@@ -33,6 +51,27 @@ fn launch_worker(
                 let _ = output.try_send(.ToolExited { tool, status: result.stdout })
                 let _ = waker.wake()
             }
+            .GitStatus { working_dir } => {
+                let command = std.sys.command("git")
+                command.cwd = working_dir
+                command.args.push("status")
+                command.args.push("--porcelain=v1")
+                command.args.push("--branch")
+                let result = try { std.sys.Process.run(command)? } catch {
+                    std.sys.IoError { .. } => {
+                        let _ = output.try_send(.GitStatus { status: ProjectStatus.unknown(), diagnostic: "Not a Git repository" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                    std.sys.Nonzero { .. } => {
+                        let _ = output.try_send(.GitStatus { status: ProjectStatus.unknown(), diagnostic: "Git status unavailable" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                }
+                let _ = output.try_send(.GitStatus { status: parse_git_status(result.stdout), diagnostic: "" })
+                let _ = waker.wake()
+            }
             .Stop => return,
         }
     }
@@ -50,4 +89,13 @@ test "launcher command preserves executable arguments and directory" {
         }
         _ => assert false
     }
+}
+
+test "git status parser reports branch dirtiness and untracked files" {
+    let status = parse_git_status("## main...origin/main\n M ui.blood\n?? notes.md\n")
+    assert status.branch == "main"
+    assert status.worktree == .Dirty
+    assert status.untracked_count == 1u64
+    let clean = parse_git_status("## main\n")
+    assert clean.worktree == .Clean
 }
