@@ -28,7 +28,7 @@ The configured GitHub remote is:
 git@github.com:MikeDupree/bloodbench.git
 ```
 
-The repository has an initial commit containing the context and architecture documents. The current sandbox may be unable to write `.git` metadata; test with:
+The repository has committed context, architecture, package shell, and registry persistence work. The current sandbox may be unable to write `.git` metadata; test with:
 
 ```bash
 touch .git/index.lock
@@ -66,14 +66,20 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 
 - `registry_store.blood` uses Blood's built-in JSON support.
 - It provides `encode_registry`, `decode_registry`, `load_registry`, and `save_registry`.
+- It provides `load_registry_or_empty` for first-run startup and creates the registry's parent directory before saving.
 - `Project` and `ProjectRegistry` derive `std.Json`.
+
+### Configuration paths
+
+- `config.blood` resolves `XDG_CONFIG_HOME` when set, otherwise falls back to `$HOME/.config`.
+- The registry path is `<config-root>/blood-workbench/projects.json`.
 
 ## Verification status
 
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 9 tests passed
+- `blood test` — 12 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.
@@ -88,25 +94,13 @@ The latest checks passed:
 
 ## Next work sequence
 
-1. Resolve Git write access and commit the pending Blood package files as a logical shell/registry chunk.
-2. Add a configuration-path helper based on the user's home/config directory.
-3. Wire registry load/save into application startup and registration flow.
-4. Add project-directory validation and friendly errors.
-5. Resolve/add the Blood `tui` dependency when package access is available.
-6. Build the first interactive selector and overview screens.
-7. Add Git status through a subprocess, keeping Git failures non-blocking.
-8. Add process launching for Neovim, lazygit, shell, and configurable agent command.
-9. Add project-local `.blood-workbench/context.md` and `session.jsonl` persistence.
-10. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
+1. Wire registry load/save into application startup and registration flow.
+2. Add project-directory validation and friendly errors.
+3. Resolve/add the Blood `tui` dependency when package access is available.
+4. Build the first interactive selector and overview screens.
+5. Add Git status through a subprocess, keeping Git failures non-blocking.
+6. Add process launching for Neovim, lazygit, shell, and configurable agent command.
+7. Add project-local `.blood-workbench/context.md` and `session.jsonl` persistence.
+8. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
 
-## Suggested next commit
-
-The persistence chunk currently consists of the JSON derivation changes in `project.blood` and `registry.blood`, plus `registry_store.blood`:
-
-```bash
-git add project.blood registry.blood registry_store.blood
-git commit -m "Persist project registry as JSON"
-git push
-```
-
-Before committing, inspect `git status` because the initial package shell files may still be uncommitted in the user's checkout.
+The initial shell, navigation fix, configuration helper, and registry persistence improvements are now committed. Inspect `git status` before beginning the next feature slice.
