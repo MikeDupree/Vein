@@ -1,6 +1,6 @@
 namespace blood_workbench
 
-pub struct ProjectRegistry {
+@derive(std.Json) pub struct ProjectRegistry {
     projects: Vec<Project>,
     next_id: u64,
 }

@@ -1,0 +1,53 @@
+namespace blood_workbench
+
+@derive(Eq, Show, std.Json) pub struct Project {
+    id: u64,
+    name: str,
+    working_dir: str,
+    agent_command: str = "",
+    editor_command: str = "nvim",
+    git_command: str = "lazygit",
+}
+
+pub fn Project.new(id: u64, name: str, working_dir: str) -> Project {
+    Project { id, name: name.clone(), working_dir: working_dir.clone() }
+}
+
+pub fn Project.display_line(project: Project) -> str {
+    let line = project.name.clone()
+    line.push(" — ")
+    line.push(project.working_dir.clone())
+    line
+}
+
+@derive(Copy, Eq, Show) pub enum WorktreeState {
+    Clean,
+    Dirty,
+    Unknown,
+}
+
+@derive(Eq, Show) pub struct ProjectStatus {
+    branch: str,
+    worktree: WorktreeState,
+    untracked_count: u64,
+}
+
+pub fn ProjectStatus.unknown() -> ProjectStatus {
+    ProjectStatus {
+        branch: "unknown",
+        worktree: .Unknown,
+        untracked_count: 0,
+    }
+}
+
+test "new project uses safe tool defaults" {
+    let project = Project.new(1, "demo", "/tmp/demo")
+    assert project.editor_command == "nvim"
+    assert project.git_command == "lazygit"
+    assert project.agent_command.is_empty()
+}
+
+test "project display line includes name and path" {
+    let project = Project.new(1, "demo", "/tmp/demo")
+    assert project.display_line() == "demo — /tmp/demo"
+}
