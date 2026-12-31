@@ -37,6 +37,16 @@ pub fn AppController.remove_project(move controller: AppController, project_id: 
     controller
 }
 
+pub fn AppController.register_project_in_memory(move controller: AppController, name: str, working_dir: str) -> AppController {
+    controller.registry = controller.registry.register(name, working_dir)
+    controller
+}
+
+pub fn AppController.remove_project_in_memory(move controller: AppController, project_id: u64) -> AppController {
+    controller.registry = controller.registry.remove_by_id(project_id)
+    controller
+}
+
 pub fn AppController.dispatch(move controller: AppController, action: Action) -> AppController {
     controller.state = transition(controller.state, action)
     controller

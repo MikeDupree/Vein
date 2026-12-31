@@ -83,6 +83,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 
 - `package.blood` now locks the Blood `tui`, `terminal`, and `ui.tokens` dependencies.
 - `ui.blood` provides a selector with J/K navigation, Enter-to-open, and a project overview with Escape-to-back.
+- `ui.blood` also provides an Add form for working-directory registration and an in-memory Remove action; pending registry changes are persisted when the TUI exits.
 - The executable now starts the TUI after loading the registry.
 
 ## Verification status
@@ -90,7 +91,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 15 tests passed
+- `blood test` — 21 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.
@@ -109,7 +110,6 @@ The latest checks passed:
 2. Add Git status through a subprocess, keeping Git failures non-blocking.
 3. Add process launching for Neovim, lazygit, shell, and configurable agent command.
 4. Add project-local `.blood-workbench/context.md` and `session.jsonl` persistence.
-5. Add project registration/removal controls to the TUI.
-6. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
+5. After each coherent feature, run Blood checks, commit, push, and create a PR for review.
 
 The initial shell, navigation fix, configuration helper, and registry persistence improvements are now committed. Inspect `git status` before beginning the next feature slice.

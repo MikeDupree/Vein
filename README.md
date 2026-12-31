@@ -19,10 +19,12 @@ Vein is an early MVP built in [Blood](https://github.com/anomalyco/blood). The c
 - Stable project IDs with registration, lookup, and removal domain operations.
 - Startup registry loading with first-run handling.
 - Project selector with J/K navigation.
+- Project registration through an interactive working-directory field.
+- Project removal from the registry without deleting project files.
 - Enter-to-open project overview and Escape-to-back navigation.
 - Headless TUI rendering and interaction coverage through `tui.TestApp`.
 
-The selector currently displays an empty state when no projects are registered. Registration controls, Git status, external tool launching, and session context persistence are tracked in the [open issues](https://github.com/MikeDupree/bloodbench/issues).
+The selector displays an empty state when no projects are registered. Filesystem error messaging, Git status, external tool launching, and session context persistence are tracked in the [open issues](https://github.com/MikeDupree/bloodbench/issues).
 
 ## MVP workflow
 
@@ -54,6 +56,8 @@ Current controls:
 
 - `j` / `k` — move through projects
 - `Enter` — open the selected project
+- `a` — add a project
+- `r` — remove the selected project from the registry
 - `Esc` — return to the selector or quit
 - `q` — quit
 
