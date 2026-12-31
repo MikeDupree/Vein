@@ -1,0 +1,75 @@
+namespace blood_workbench
+
+/// The terminal surface rendered by the agent pane.
+///
+/// PTY bytes are fed into this emulator before the TUI draws rows. Keeping the
+/// emulator separate from the process handle makes the rendering path easy to
+/// test without starting a child process.
+pub struct AgentTerminal {
+    screen: vt.Terminal,
+}
+
+pub fn AgentTerminal.new(rows: u64, cols: u64) -> AgentTerminal {
+    AgentTerminal { screen: vt.Terminal.new(rows, cols) }
+}
+
+pub fn AgentTerminal.feed(mut terminal: AgentTerminal, bytes: [u8]) {
+    terminal.screen.feed(bytes)
+}
+
+pub fn AgentTerminal.feed_str(mut terminal: AgentTerminal, text: str) {
+    terminal.screen.feed_str(text)
+}
+
+pub fn AgentTerminal.row(terminal: AgentTerminal, row: u64) -> str {
+    terminal.screen.row_text(row)
+}
+
+pub fn AgentTerminal.rows(terminal: AgentTerminal) -> u64 {
+    terminal.screen.rows()
+}
+
+pub fn AgentTerminal.cols(terminal: AgentTerminal) -> u64 {
+    terminal.screen.cols()
+}
+
+pub fn AgentTerminal.resize(mut terminal: AgentTerminal, rows: u64, cols: u64) {
+    terminal.screen.resize(rows, cols)
+}
+
+priv fn abort_quiet(move p: pty.Pty) needs { pty.PtySys, std.os.Libc } {
+    let _ = pty.Pty.kill_and_close(move p)
+}
+
+test "agent terminal renders plain PTY text" {
+    let terminal = AgentTerminal.new(4u64, 20u64)
+    terminal.feed_str("codex> hello")
+    assert terminal.row(0u64).contains("codex> hello")
+}
+
+test "agent terminal accepts VT cursor movement" {
+    let terminal = AgentTerminal.new(4u64, 20u64)
+    terminal.feed_str("first\u{1b}[2;1Hsecond")
+    assert terminal.row(0u64).contains("first")
+    assert terminal.row(1u64).contains("second")
+}
+
+test "PTY round trips input and output through an interactive child" {
+    if std.os.target() is .Windows | .Wasm { return () }
+    provide { pty.PtySys, std.os.Libc } {
+        let p: pty.Pty = pty.Pty.spawn(
+            "/bin/sh",
+            ["-c", "read line; printf 'received:%s\\n' \"$$line\""],
+            pty.SpawnOptions.new(pty.WinSize.new(24u16, 80u16)),
+        )?
+        errdefer abort_quiet(move p)
+        let buf = std.bytes.Bytes.new()
+        p.write_all(b"hello\n")?
+        while p.read_within(mut buf, std.time.seconds(5i64))? > 0u64 { () }
+        let received = std.text.from_utf8_lossy(buf.view_of())
+        assert received.contains("received:hello")
+        while p.read_within(mut buf, std.time.seconds(5i64))? > 0u64 { () }
+        let status = pty.Pty.close(move p)
+        assert status == .Exited(0u32)
+    }
+}
