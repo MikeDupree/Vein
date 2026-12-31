@@ -1,0 +1,58 @@
+namespace blood_workbench
+
+@derive(Copy, Eq, Show) pub enum AppState {
+    ProjectSelector,
+    ProjectOverview { project_id: u64 },
+    Launching { project_id: u64, tool: Tool },
+    SessionSummary { project_id: u64 },
+}
+
+@derive(Copy, Eq, Show) pub enum Tool {
+    Agent,
+    Terminal,
+    Editor,
+    GitReview,
+}
+
+@derive(Copy, Eq, Show) pub enum Action {
+    SelectProject { project_id: u64 },
+    LaunchTool { tool: Tool },
+    ExternalProcessExited,
+    EndSession,
+    SaveSession,
+    Back,
+}
+
+pub fn transition(state: AppState, action: Action) -> AppState {
+    match (state, action) {
+        (.ProjectSelector, .SelectProject { project_id }) => .ProjectOverview { project_id },
+        (.ProjectOverview { project_id }, .LaunchTool { tool }) => .Launching { project_id, tool },
+        (.ProjectOverview { project_id }, .EndSession) => .SessionSummary { project_id },
+        (.ProjectOverview, .Back) => .ProjectSelector,
+        (.Launching { project_id, .. }, .ExternalProcessExited) => .ProjectOverview { project_id },
+        (.Launching { project_id, .. }, .Back) => .ProjectOverview { project_id },
+        (.SessionSummary, .SaveSession) => .ProjectSelector,
+        (.SessionSummary, .Back) => .ProjectOverview { project_id: 0 },
+        (current, _) => current,
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("blood-workbench: application shell ready\n")?
+}
+
+test "selecting a project opens its overview" {
+    let state = transition(.ProjectSelector, .SelectProject { project_id: 7 })
+    assert state == .ProjectOverview { project_id: 7 }
+}
+
+test "launching a tool returns to the overview" {
+    let state = transition(.ProjectOverview { project_id: 7 }, .LaunchTool { tool: .Editor })
+    let returned = transition(state, .ExternalProcessExited)
+    assert returned == .ProjectOverview { project_id: 7 }
+}
+
+test "escape backs out of the project overview" {
+    let state = transition(.ProjectOverview { project_id: 7 }, .Back)
+    assert state == .ProjectSelector
+}
