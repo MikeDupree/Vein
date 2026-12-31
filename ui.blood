@@ -15,6 +15,7 @@ enum UiMsg {
     AgentScan { agents: AgentAvailability },
     AgentResponse { text: str },
     AgentError { text: str },
+    AgentStatus { text: str },
     AgentReady,
     Quit,
 }
@@ -263,6 +264,10 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .AgentError { text } => {
             s.agent_responses.push("Error: ${text}")
             s.agent_status = "Agent error"
+            .Redraw
+        }
+        .AgentStatus { text } => {
+            s.agent_status = text.clone()
             .Redraw
         }
         .AgentReady => {
