@@ -54,12 +54,32 @@ blood run
 
 Current controls:
 
-- `j` / `k` — move through projects
+- `j` / `k` or arrow keys — move through projects
 - `Enter` — open the selected project
 - `a` — add a project
 - `r` — remove the selected project from the registry
 - `Esc` — return to the selector or quit
 - `q` — quit
+
+## Configuration
+
+User settings are stored in strict JSON at:
+
+```text
+${XDG_CONFIG_HOME:-$HOME/.config}/vein.json
+```
+
+For example, to use `~/dev/github` as the project-root autocomplete source:
+
+```json
+{
+  "projects": {
+    "root": "~/dev"
+  }
+}
+```
+
+The root is read when Vein starts. In the registration screen, use `Tab` to complete from discovered entries; explicit absolute paths remain supported.
 
 ## Project layout
 

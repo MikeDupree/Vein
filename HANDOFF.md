@@ -73,6 +73,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 
 - `config.blood` resolves `XDG_CONFIG_HOME` when set, otherwise falls back to `$HOME/.config`.
 - The registry path is `<config-root>/blood-workbench/projects.json`.
+- User settings are stored at `<config-root>/vein.json`; `projects.root` controls project path discovery and autocomplete.
 
 ### Application controller
 
@@ -84,6 +85,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 - `package.blood` now locks the Blood `tui`, `terminal`, and `ui.tokens` dependencies.
 - `ui.blood` provides a selector with J/K navigation, Enter-to-open, and a project overview with Escape-to-back.
 - `ui.blood` also provides an Add form for working-directory registration and an in-memory Remove action; pending registry changes are persisted when the TUI exits.
+- Registration accepts typed paths, supports editing through `TextInputState`, and offers Tab completion from `~/.config/vein.json`'s `projects.root`.
 - The executable now starts the TUI after loading the registry.
 
 ## Verification status
@@ -91,7 +93,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 21 tests passed
+- `blood test` — 29 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.
