@@ -8,6 +8,7 @@ enum UiMsg {
     Add,
     Remove,
     Save,
+    Complete,
     Back,
     Quit,
 }
@@ -23,6 +24,7 @@ struct UiState {
     selected: u64,
     mode: UiMode,
     path_input: tui.TextInputState,
+    suggestion_index: u64,
     dirty: bool,
 }
 
@@ -31,12 +33,13 @@ fn selected_project(s: UiState) -> Option<Project> {
     .Some(project)
 }
 
-fn test_ui_state(move app: AppController) -> UiState {
+priv fn test_ui_state(move app: AppController) -> UiState {
     UiState {
         app,
         selected: 0,
         mode: .Selector,
         path_input: tui.TextInputState.single_line(),
+        suggestion_index: 0,
         dirty: false,
     }
 }
@@ -48,7 +51,7 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
         tui.kit.panel(mut v, "projects", "PROJECTS", width: .Fill, height: .Fill) { v =>
             if s.app.registry_len() == 0 {
                 v.text("No projects registered.", foreground: th.quiet.foreground)
-                v.text("Register a project through the controller before opening the TUI.", foreground: th.quiet.foreground)
+                v.text("Press A to register a project.", foreground: th.quiet.foreground)
             } else {
                 for index in 0..s.app.registry_len() {
                     let Some(project) = s.app.registry.get(index) else { continue }
@@ -71,6 +74,19 @@ fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
         tui.kit.panel(mut v, "register", "REGISTER PROJECT", width: .Fill, height: .Fill) { v =>
             v.text("Working directory", foreground: th.title.foreground, bold: true)
             tui.text_input(mut v, "path", mut s.path_input, "/absolute/path")
+            let suggestions = s.app.suggestions()
+            if suggestions.len() > 0 {
+                v.text("Suggestions", foreground: th.accent.foreground, bold: true)
+                for index in 0..suggestions.len() {
+                    let Some(suggestion) = suggestions.get_view(index) else { continue }
+                    let query = s.path_input.text()
+                    if query.is_empty() || suggestion.starts_with(query) {
+                        let marker = if index == s.suggestion_index { "> " } else { "  " }
+                        v.text("${marker}${suggestion}", foreground: if index == s.suggestion_index { th.title.foreground } else { th.text.foreground })
+                    }
+                }
+                v.text("Tab  complete", foreground: th.quiet.foreground, dim: true)
+            }
             v.text("", height: .Fill)
             v.text("Enter  save    Esc  cancel", foreground: th.quiet.foreground, dim: true)
         }
@@ -128,6 +144,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .Add => {
             s.mode = .Registering
             s.path_input.clear()
+            s.suggestion_index = 0
             .Redraw
         }
         .Remove => {
@@ -140,10 +157,20 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .Save => {
             if s.path_input.is_empty() { return .None }
             let path = s.path_input.text()
-            s.app = s.app.register_project_in_memory(path.clone(), path)
+            s.app = s.app.register_project_in_memory(path, path)
             s.selected = s.app.registry_len() - 1
             s.mode = .Selector
             s.dirty = true
+            .Redraw
+        }
+        .Complete => {
+            let suggestions = s.app.suggestions()
+            if suggestions.len() == 0 { return .None }
+            let index = s.suggestion_index
+            if index >= suggestions.len() { index = 0 }
+            let Some(path) = suggestions.get_cloned(index) else { return .None }
+            s.path_input.set_text(move path)
+            s.suggestion_index = if index + 1 < suggestions.len() { index + 1 } else { 0 }
             .Redraw
         }
         .Back => {
@@ -166,7 +193,16 @@ fn on_key(mut s: UiState, ev: terminal.Event) -> tui.Action {
         if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
             return update(mut s, .Save)
         }
-        return .None
+        if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
+            return update(mut s, .Complete)
+        }
+        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
+        return match s.path_input.handle_key(tui.KeyEvent { code, mods, kind }) {
+            .Changed => tui.Action.Redraw,
+            .Submit => update(mut s, .Save),
+            .Cancel => update(mut s, .Back),
+            .None => tui.Action.None,
+        }
     }
     let overview = match s.app.state() {
         .ProjectOverview { .. } => true,
@@ -204,6 +240,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             selected: 0,
             mode: .Selector,
             path_input: tui.TextInputState.single_line(),
+            suggestion_index: 0,
             dirty: false,
         }
         let status = tui.run(
@@ -223,6 +260,8 @@ test "selector starts on the first project" {
         state: .ProjectSelector,
         registry: ProjectRegistry.new(),
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     assert state.selected == 0
@@ -235,6 +274,8 @@ test "headless selector renders a registered project" {
         state: .ProjectSelector,
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     let harness = tui.TestApp.new<UiMsg>(100, 32)
@@ -251,6 +292,8 @@ test "headless overview renders project details" {
         state: .ProjectOverview { project_id: 1 },
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     let harness = tui.TestApp.new<UiMsg>(100, 32)
@@ -268,6 +311,8 @@ test "selector keyboard actions open and return from overview" {
         state: .ProjectSelector,
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     let action = update(mut state, .Open)
@@ -283,6 +328,8 @@ test "registration action adds a project and marks the registry dirty" {
         state: .ProjectSelector,
         registry: ProjectRegistry.new(),
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     state.path_input.set_text(move "/tmp/demo")
@@ -300,6 +347,8 @@ test "remove action removes the selected project and marks the registry dirty" {
         state: .ProjectSelector,
         registry,
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     let action = update(mut state, .Remove)
@@ -313,6 +362,8 @@ test "headless registration screen shows the path field" {
         state: .ProjectSelector,
         registry: ProjectRegistry.new(),
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
     state.mode = .Registering
@@ -321,4 +372,38 @@ test "headless registration screen shows the path field" {
     assert harness.contains("REGISTER PROJECT")
     assert harness.contains("Working directory")
     assert harness.contains("/absolute/path")
+}
+
+test "registration input accepts printable keys" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Registering
+    let event = terminal.Event.Key { code: 'd', mods: 0, kind: terminal.KEY_PRESS, key: 'd', us_key: .None }
+    let action = on_key(mut state, event)
+    assert action == tui.Action.Redraw
+    assert state.path_input.text() == "d"
+}
+
+test "tab completes a configured project suggestion" {
+    let suggestions = Vec.new()
+    suggestions.push("/Users/demo/dev/github")
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions,
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Registering
+    let event = terminal.Event.Key { code: terminal.KEY_TAB, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_TAB, us_key: .None }
+    let action = on_key(mut state, event)
+    assert action == tui.Action.Redraw
+    assert state.path_input.text() == "/Users/demo/dev/github"
 }

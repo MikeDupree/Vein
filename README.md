@@ -61,6 +61,26 @@ Current controls:
 - `Esc` — return to the selector or quit
 - `q` — quit
 
+## Configuration
+
+User settings are stored in strict JSON at:
+
+```text
+${XDG_CONFIG_HOME:-$HOME/.config}/blood-workbench/settings.json
+```
+
+For example, to use `~/dev/github` as the project-root autocomplete source:
+
+```json
+{
+  "projects": {
+    "root": "~/dev/github"
+  }
+}
+```
+
+The root is read when Vein starts. In the registration screen, use `Tab` to complete from discovered entries; explicit absolute paths remain supported.
+
 ## Project layout
 
 - [`main.blood`](main.blood) — application state machine and entry point

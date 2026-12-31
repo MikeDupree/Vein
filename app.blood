@@ -4,16 +4,44 @@ pub struct AppController {
     state: AppState,
     registry: ProjectRegistry,
     registry_path: str,
+    settings: Settings,
+    suggestions: Vec<str>,
 }
 
-pub fn AppController.start() -> AppController needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound } {
+pub fn AppController.start() -> AppController needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let path = default_registry_path()
     let registry = load_registry_or_empty(path)?
+    let settings = load_settings_or_default(default_settings_path())?
+    let suggestions = try { project_suggestions(settings.projects.root)? } catch {
+        std.sys.IoError { .. } => Vec.new()
+    }
     AppController {
         state: .ProjectSelector,
         registry,
         registry_path: path,
+        settings,
+        suggestions,
     }
+}
+
+fn project_suggestions(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let suggestions = Vec.new()
+    if root.is_empty() { return suggestions }
+    let home = match std.sys.Env.var("HOME") {
+        .Some(value) => value,
+        .None => ".",
+    }
+    let expanded_root = if root.starts_with("~/") {
+        let suffix = root[2..].clone()
+        std.path.join(home, suffix)
+    } else {
+        root.clone()
+    }
+    let entries = std.sys.Fs.list(expanded_root)?
+    for entry in entries {
+        suggestions.push(std.path.join(expanded_root, entry.name))
+    }
+    suggestions
 }
 
 pub fn AppController.state(controller: AppController) -> AppState {
@@ -22,6 +50,10 @@ pub fn AppController.state(controller: AppController) -> AppState {
 
 pub fn AppController.registry_len(controller: AppController) -> u64 {
     controller.registry.len()
+}
+
+pub fn AppController.suggestions(controller: AppController) -> Vec<str> {
+    controller.suggestions.clone()
 }
 
 pub fn AppController.register_project(move controller: AppController, name: str, working_dir: str) -> AppController needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
@@ -57,6 +89,8 @@ test "controller dispatch preserves the selected project" {
         state: .ProjectSelector,
         registry: ProjectRegistry.new(),
         registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
     }
     let controller = controller.dispatch(.SelectProject { project_id: 7 })
     assert controller.state() == .ProjectOverview { project_id: 7 }

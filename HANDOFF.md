@@ -84,6 +84,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 - `package.blood` now locks the Blood `tui`, `terminal`, and `ui.tokens` dependencies.
 - `ui.blood` provides a selector with J/K navigation, Enter-to-open, and a project overview with Escape-to-back.
 - `ui.blood` also provides an Add form for working-directory registration and an in-memory Remove action; pending registry changes are persisted when the TUI exits.
+- Registration accepts typed paths, supports editing through `TextInputState`, and offers Tab completion from `settings.json`'s `projects.root`.
 - The executable now starts the TUI after loading the registry.
 
 ## Verification status
@@ -91,7 +92,7 @@ If that fails with `Operation not permitted`, do not keep retrying normal Git co
 The latest checks passed:
 
 - `blood check`
-- `blood test` — 21 tests passed
+- `blood test` — 28 tests passed
 - `blood build`
 
 `blood lint` runs but reports unwired-export warnings because the domain APIs are not yet connected to the application UI. There is also a harmless needless-clone advice in `Project.display_line`.
