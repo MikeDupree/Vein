@@ -1,0 +1,81 @@
+namespace blood_workbench
+
+@derive(Eq, Show)
+pub struct AgentAvailability {
+    codex: bool,
+    claude: bool,
+}
+
+pub fn AgentAvailability.none() -> AgentAvailability {
+    AgentAvailability { codex: false, claude: false }
+}
+
+pub fn AgentAvailability.ready(agents: AgentAvailability) -> bool {
+    agents.codex || agents.claude
+}
+
+pub fn AgentAvailability.preferred(agents: AgentAvailability) -> str {
+    if agents.codex { "codex" } else if agents.claude { "claude" } else { "" }
+}
+
+fn command_on_path(name: str, path_env: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    for directory in std.path.split_paths(path_env) {
+        let candidate = std.path.join(directory, name)
+        if std.sys.Fs.exists(candidate)? { return true }
+        if std.os.target() is .Windows {
+            let windows_candidate = std.path.join(directory, "${name}.exe")
+            if std.sys.Fs.exists(windows_candidate)? { return true }
+        }
+    }
+    false
+}
+
+pub fn discover_agents(path_env: str) -> AgentAvailability needs { std.sys.Fs } fails { std.sys.IoError } {
+    AgentAvailability {
+        codex: command_on_path("codex", path_env)?,
+        claude: command_on_path("claude", path_env)?,
+    }
+}
+
+@derive(Eq, Show)
+enum SetupCommand {
+    Rescan,
+    Stop,
+}
+
+fn setup_worker(
+    commands: std.sync.Channel<SetupCommand>,
+    output: std.sync.Sink<UiMsg>,
+    path_env: str,
+    waker: terminal.Waker,
+) needs { std.sys.Fs, terminal.TermWakeSys } {
+    loop {
+        let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
+        match command {
+            .Rescan => {
+                let agents = try { discover_agents(path_env)? } catch { std.sys.IoError { .. } => AgentAvailability.none() }
+                let _ = output.try_send(.AgentScan { agents })
+                let _ = waker.wake()
+            }
+            .Stop => return,
+        }
+    }
+}
+
+test "agent availability blocks when no supported CLI is present" {
+    assert !AgentAvailability.none().ready()
+    assert AgentAvailability.none().preferred().is_empty()
+}
+
+test "agent availability prefers Codex when both CLIs are present" {
+    let agents = AgentAvailability { codex: true, claude: true }
+    assert agents.ready()
+    assert agents.preferred() == "codex"
+}
+
+test "PATH discovery checks candidate files" {
+    provide { std.sys.Host } {
+        assert command_on_path("sh", "/bin:/usr/bin")?
+        assert !command_on_path("definitely-not-an-agent", "/bin:/usr/bin")?
+    }
+}
