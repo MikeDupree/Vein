@@ -22,8 +22,13 @@ pub fn Settings.default() -> Settings {
 
 pub fn load_settings_or_default(path: str) -> Settings needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     if std.sys.Fs.exists(path)? {
-        let contents = std.sys.Fs.read_text(path)?
-        std.json.decode<Settings>(contents)?
+        let contents = try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { .. } => return Settings.default(),
+            std.Malformed { .. } => return Settings.default(),
+        }
+        try { std.json.decode<Settings>(contents)? } catch {
+            std.json.Bad { .. } => Settings.default(),
+        }
     } else {
         Settings.default()
     }
@@ -46,4 +51,14 @@ test "settings round trip through JSON" {
     let restored = std.json.decode<Settings>(contents)?
     assert restored.projects.root == "~/dev/github"
     assert restored.agent.command == "codex"
+}
+
+test "malformed settings recover to safe defaults" {
+    provide { std.sys.Host } {
+        let path = "/tmp/blood-workbench-test/malformed-vein.json"
+        std.sys.Fs.make_dir_all("/tmp/blood-workbench-test")?
+        std.sys.write_text(path, "{ not valid json")?
+        let settings = load_settings_or_default(path)?
+        assert settings == Settings.default()
+    }
 }
