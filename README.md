@@ -93,6 +93,7 @@ The root is read when Vein starts. In the registration screen, use `Tab` to comp
 - [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — product context and design direction
 - [`docs/VEIN-DESIGN.md`](docs/VEIN-DESIGN.md) — visual identity and UX principles
 - [`docs/CODEX-SESSION-UX.md`](docs/CODEX-SESSION-UX.md) — manual embedded Codex session test
+- [`docs/STARTUP-SETUP-UX.md`](docs/STARTUP-SETUP-UX.md) — manual first-run agent setup test
 - [`achievements.json`](achievements.json) — versioned, append-only project milestones
 
 ## Achievement data contract

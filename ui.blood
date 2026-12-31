@@ -12,11 +12,13 @@ enum UiMsg {
     Back,
     AgentOutput { text: str },
     AgentExited { status: str },
+    AgentScan { agents: AgentAvailability },
     Quit,
 }
 
 @derive(Copy, Eq, Show)
 enum UiMode {
+    Setup,
     Selector,
     Registering,
 }
@@ -31,6 +33,8 @@ struct UiState {
     agent_focused: bool,
     agent_started: bool,
     agent_status: str,
+    agents: AgentAvailability,
+    settings_dirty: bool,
     dirty: bool,
 }
 
@@ -50,6 +54,8 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_focused: false,
         agent_started: false,
         agent_status: "Not started",
+        agents: AgentAvailability.none(),
+        settings_dirty: false,
         dirty: false,
     }
 }
@@ -73,6 +79,30 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
             v.text("", height: .Fill)
             v.text("J / K or arrows  move    Enter  open    A  add    R  remove", foreground: th.quiet.foreground, dim: true)
             v.text("Q / Esc  quit", foreground: th.quiet.foreground, dim: true)
+        }
+    }
+}
+
+fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(2)) { v =>
+        tui.kit.status_bar(mut v, "status", "VEIN STARTUP", "Agent readiness")
+        tui.kit.panel(mut v, "setup", "SETUP CHECK", width: .Fill, height: .Fill) { v =>
+            v.text("Welcome to Vein", foreground: th.title.foreground, bold: true)
+            v.text("Checking for supported AI agents on your PATH.", foreground: th.text.foreground)
+            v.divider(foreground: th.border)
+            v.text("Codex: ${if s.agents.codex { "available" } else { "not found" }}", foreground: if s.agents.codex { th.accent.foreground } else { th.quiet.foreground })
+            v.text("Claude: ${if s.agents.claude { "available" } else { "not found" }}", foreground: if s.agents.claude { th.accent.foreground } else { th.quiet.foreground })
+            v.text("", height: .Fill)
+            if s.agents.ready() {
+                v.text("Ready — ${s.agents.preferred()} will be used by default.", foreground: th.accent.foreground, bold: true)
+                v.text("Enter  continue    R  rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
+            } else {
+                v.text("No supported agent was found.", foreground: th.title.foreground, bold: true)
+                v.text("Install Codex or Claude, then press R to rescan.", foreground: th.text.foreground)
+                v.text("Vein cannot continue to the project workspace until an agent is available.", foreground: th.quiet.foreground, dim: true)
+                v.text("R  rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
+            }
         }
     }
 }
@@ -138,6 +168,7 @@ fn draw_overview(s: UiState, mut v: tui.View<UiMsg>) {
 
 fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
     match s.mode {
+        .Setup => draw_setup(s, mut v),
         .Selector => match s.app.state() {
             .ProjectSelector => draw_selector(s, mut v),
             .ProjectOverview { .. } => draw_overview(s, mut v),
@@ -213,6 +244,10 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_focused = false
             .Redraw
         }
+        .AgentScan { agents } => {
+            s.agents = agents.clone()
+            .Redraw
+        }
         .Quit => .Quit,
     }
 }
@@ -229,7 +264,23 @@ fn send_agent_key(commands: std.sync.Sink<AgentCommand>, ev: terminal.Event) {
     let _ = commands.try_send(.Input { text })
 }
 
-fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentCommand>) -> tui.Action {
+fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentCommand>, setup_commands: std.sync.Sink<SetupCommand>) -> tui.Action {
+    if s.mode == .Setup {
+        if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return .Quit
+        }
+        if tui.matches_chord(tui.chord('r', 0), ev) {
+            let _ = setup_commands.try_send(.Rescan)
+            return .None
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.agents.ready() {
+            s.app.settings.agent.command = s.agents.preferred()
+            s.settings_dirty = true
+            s.mode = .Selector
+            return .Redraw
+        }
+        return .None
+    }
     if s.agent_focused {
         if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
             s.agent_focused = false
@@ -281,7 +332,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview {
         let Some(project) = selected_project(s) else { return .None }
-        let _ = commands.try_send(.Start { working_dir: project.working_dir, rows: 20u16, cols: 96u16 })
+        let _ = commands.try_send(.Start { program: s.agents.preferred_path(), working_dir: project.working_dir, rows: 20u16, cols: 96u16 })
         s.agent_focused = true
         s.agent_started = true
         s.agent_status = "Starting codex"
@@ -302,43 +353,64 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         defer terminal.WakeChannel.close(move wake)
         let inbox = std.sync.Channel.new<UiMsg>(16)
         defer std.sync.Channel.release(inbox)
+        let path_env = match std.sys.Env.var("PATH") { .Some(value) => value, .None => "" }
+        let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "" }
+        let agents = discover_agents(path_env)?
         let commands = std.sync.Channel.new<AgentCommand>(16)
         let command_sink = commands.sink()
         let event_commands = command_sink.share()
         let output_sink = inbox.sink()
+        let setup_commands = std.sync.Channel.new<SetupCommand>(4)
+        let setup_command_sink = setup_commands.sink()
+        let setup_event_commands = setup_command_sink.share()
+        let setup_output_sink = inbox.sink()
         let waker = wake.waker()
         let state = UiState {
             app,
             selected: 0,
-            mode: .Selector,
+            mode: .Setup,
             path_input: tui.TextInputState.single_line(),
             suggestion_index: 0,
             agent_terminal: AgentTerminal.new(20u64, 96u64),
             agent_focused: false,
             agent_started: false,
             agent_status: "Not started",
+            agents,
+            settings_dirty: false,
             dirty: false,
         }
         let status = 1i32
         scope {
             let worker: std.tasks.Task<(), std.tasks.NoError> = fork {
-                agent_worker(commands, output_sink, waker)
+                agent_worker(commands, output_sink, waker, home)
+            }
+            let setup_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+                setup_worker(setup_commands, setup_output_sink, path_env, waker)
             }
             status = tui.run(
                 mut rt, mut state, config, wake, inbox,
                 { mut s, mut v => draw(mut s, mut v) },
                 { mut s, move msg => update(mut s, msg) },
-                { mut s, ev, _ => on_key(mut s, ev, event_commands) },
+                { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands) },
             )
             std.sync.Sink.release(move event_commands)
             let _ = command_sink.try_send(.Stop)
             std.sync.Sink.release(move command_sink)
             std.tasks.Task.join_ok<()> (move worker)
+            let _ = setup_command_sink.try_send(.Stop)
+            std.sync.Sink.release(move setup_event_commands)
+            std.sync.Sink.release(move setup_command_sink)
+            std.tasks.Task.join_ok<()> (move setup_worker_task)
             std.sync.Channel.release(move commands)
             std.sync.Sink.release(move output_sink)
+            std.sync.Channel.release(move setup_commands)
+            std.sync.Sink.release(move setup_output_sink)
         }
         if state.dirty {
             save_registry(state.app.registry_path, state.app.registry)?
+        }
+        if state.settings_dirty {
+            save_settings(default_settings_path(), state.app.settings)?
         }
         if status == 0 { 0 } else { 1 }
 }
@@ -373,6 +445,49 @@ test "headless selector renders a registered project" {
     assert harness.contains("J / K")
 }
 
+test "startup setup screen blocks the workspace without an agent" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Setup
+    state.agents = AgentAvailability.none()
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_setup(state, mut v) })
+    assert harness.contains("SETUP CHECK")
+    assert harness.contains("No supported agent was found")
+    assert harness.contains("cannot continue")
+}
+
+test "startup setup screen enters the workspace only after readiness" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Setup
+    state.agents = AgentAvailability { codex: true, claude: false }
+    let commands = std.sync.Channel.new<AgentCommand>(1u64)
+    let command_sink = commands.sink()
+    let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
+    let setup_sink = setup_commands.sink()
+    let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
+    let action = on_key(mut state, enter, command_sink, setup_sink)
+    assert action == .Redraw
+    assert state.mode == .Selector
+    std.sync.Sink.release(move command_sink)
+    std.sync.Channel.release(move commands)
+    std.sync.Sink.release(move setup_sink)
+    std.sync.Channel.release(move setup_commands)
+}
+
 test "headless overview renders project details" {
     let registry = ProjectRegistry.new()
     let registry = registry.register("demo", "/tmp/demo")
@@ -405,8 +520,10 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     let state = test_ui_state(move app)
     let commands = std.sync.Channel.new<AgentCommand>(2u64)
     let command_sink = commands.sink()
+    let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
+    let setup_sink = setup_commands.sink()
     let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
-    let action = on_key(mut state, enter, command_sink)
+    let action = on_key(mut state, enter, command_sink, setup_sink)
     assert action == .Redraw
     assert state.agent_focused
     match commands.try_recv() {
@@ -414,11 +531,13 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
         _ => assert false
     }
     let escape = terminal.Event.Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ESCAPE, us_key: .None }
-    let action = on_key(mut state, escape, command_sink)
+    let action = on_key(mut state, escape, command_sink, setup_sink)
     assert action == .Redraw
     assert !state.agent_focused
     std.sync.Sink.release(move command_sink)
     std.sync.Channel.release(move commands)
+    std.sync.Sink.release(move setup_sink)
+    std.sync.Channel.release(move setup_commands)
 }
 
 test "agent output is decoded into the visible Codex pane" {
@@ -545,9 +664,13 @@ test "registration input accepts printable keys" {
     let event = terminal.Event.Key { code: 'd', mods: 0, kind: terminal.KEY_PRESS, key: 'd', us_key: .None }
     let commands = std.sync.Channel.new<AgentCommand>(1u64)
     let command_sink = commands.sink()
-    let action = on_key(mut state, event, command_sink)
+    let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
+    let setup_sink = setup_commands.sink()
+    let action = on_key(mut state, event, command_sink, setup_sink)
     std.sync.Sink.release(move command_sink)
     std.sync.Channel.release(move commands)
+    std.sync.Sink.release(move setup_sink)
+    std.sync.Channel.release(move setup_commands)
     assert action == tui.Action.Redraw
     assert state.path_input.text() == "d"
 }
@@ -567,9 +690,13 @@ test "tab completes a configured project suggestion" {
     let event = terminal.Event.Key { code: terminal.KEY_TAB, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_TAB, us_key: .None }
     let commands = std.sync.Channel.new<AgentCommand>(1u64)
     let command_sink = commands.sink()
-    let action = on_key(mut state, event, command_sink)
+    let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
+    let setup_sink = setup_commands.sink()
+    let action = on_key(mut state, event, command_sink, setup_sink)
     std.sync.Sink.release(move command_sink)
     std.sync.Channel.release(move commands)
+    std.sync.Sink.release(move setup_sink)
+    std.sync.Channel.release(move setup_commands)
     assert action == tui.Action.Redraw
     assert state.path_input.text() == "/Users/demo/dev/github"
 }
