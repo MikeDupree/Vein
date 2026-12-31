@@ -3,6 +3,7 @@ namespace blood_workbench
 @derive(Eq, Show)
 enum AgentProvider {
     Codex,
+    Claude,
 }
 
 @derive(Eq, Show)
@@ -152,6 +153,101 @@ fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Chann
     let _ = child.abort()
 }
 
+fn json_claude_delta(line: str) -> Option<str> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let kind = root.str_or("type", "")?
+    if kind == "stream_event" {
+        let Some(event) = root.get_field("event")? else { return .None }
+        if event.str_or("type", "")? != "content_block_delta" { return .None }
+        let Some(delta) = event.get_field("delta")? else { return .None }
+        return delta.opt_str("text")?
+    }
+    if kind == "assistant" {
+        let Some(message) = root.get_field("message")? else { return .None }
+        let Some(content) = message.get_field("content")? else { return .None }
+        return content.index(0).opt_str("text")?
+    }
+    .None
+}
+
+fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+    let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
+        std.path.join(home, working_dir[2..].clone())
+    } else {
+        working_dir
+    }
+    let command = std.sys.command(program)
+    command.cwd = resolved_working_dir
+    command.args.push("-p")
+    command.args.push("--input-format")
+    command.args.push("stream-json")
+    command.args.push("--output-format")
+    command.args.push("stream-json")
+    command.args.push("--verbose")
+    command.args.push("--include-partial-messages")
+    let child = try { std.sys.spawn_io(command, std.sys.SpawnOptions.piped())? } catch {
+        std.sys.IoError { .. } => {
+            let _ = output.try_send(.AgentError { text: "Could not start Claude" })
+            let _ = waker.wake()
+            return
+        }
+    }
+    let pending = ""
+    let buffer = std.bytes.Bytes.new()
+    let running = true
+    while running {
+        let read_result = try { child.read_stdout_within(mut buffer, 20_000_000u64)? } catch {
+            std.sys.IoError { .. } => 0u64,
+        }
+        if read_result > 0u64 {
+            let chunk = std.text.from_utf8_lossy(buffer.view_of())
+            buffer.clear()
+            pending = "${pending}${chunk}"
+            let keep_reading = true
+            while keep_reading {
+                let pending_bytes = std.bytes.of_str(pending.clone())
+                let at = std.bytes.find_byte(pending_bytes.view_of(), 0u64, pending_bytes.len(), '\n')
+                if at == pending_bytes.len() {
+                    keep_reading = false
+                } else {
+                    let line = std.text.from_utf8_lossy(pending_bytes.view_range(0u64, at))
+                    pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
+                    let delta = try { json_claude_delta(line)? } catch { std.json.Bad { .. } => .None }
+                    let Some(delta) = delta else { continue }
+                    if !delta.is_empty() {
+                        let _ = output.try_send(.AgentResponse { text: delta })
+                        let _ = waker.wake()
+                    }
+                }
+            }
+        } else {
+            let exited = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+            if exited is .Some {
+                let _ = output.try_send(.AgentError { text: "Claude session exited" })
+                let _ = waker.wake()
+                running = false
+            }
+        }
+        loop {
+            let next = commands.try_recv()
+            match next {
+                .Ok(.Prompt { text }) => {
+                    let message = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(text)}}}"
+                    send_codex_json(mut child, message)
+                    let _ = output.try_send(.AgentStatus { text: "Working" })
+                    let _ = waker.wake()
+                }
+                .Ok(.Stop) => { running = false; break }
+                .Ok(.Start { .. }) => (),
+                .Err(.Empty) => break,
+                .Err(_) => break,
+            }
+        }
+    }
+    let _ = child.abort()
+}
+
 fn agent_service_worker(
     commands: std.sync.Channel<AgentServiceCommand>,
     output: std.sync.Sink<UiMsg>,
@@ -172,6 +268,7 @@ fn agent_service_worker(
                 let _ = waker.wake()
                 match provider {
                     .Codex => run_codex_app_server(program.clone(), working_dir.clone(), commands, output, waker, home.clone()),
+                    .Claude => run_claude_session(program.clone(), working_dir.clone(), commands, output, waker, home.clone()),
                 }
             }
             .Prompt { text } => {
@@ -198,4 +295,10 @@ test "Codex app-server parser extracts streamed agent deltas" {
     let delta = json_app_agent_delta("{\"method\":\"item/agentMessage/delta\",\"params\":{\"delta\":\"OK\"}}")?
     assert delta == .Some("OK")
     assert json_app_agent_delta("{\"method\":\"turn/completed\",\"params\":{}}")? is .None
+}
+
+test "Claude stream parser extracts content deltas" {
+    let delta = json_claude_delta("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"text\":\"OK\"}}}")?
+    assert delta == .Some("OK")
+    assert json_claude_delta("{\"type\":\"result\",\"result\":\"OK\"}")? is .None
 }

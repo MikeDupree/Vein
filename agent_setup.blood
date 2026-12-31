@@ -26,6 +26,10 @@ pub fn AgentAvailability.preferred_path(agents: AgentAvailability) -> str {
     else { agents.preferred() }
 }
 
+pub fn AgentAvailability.preferred_provider(agents: AgentAvailability) -> AgentProvider {
+    if agents.codex { AgentProvider.Codex } else { AgentProvider.Claude }
+}
+
 fn command_on_path(name: str, path_env: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     for directory in std.path.split_paths(path_env) {
         let candidate = std.path.join(directory, name)
@@ -83,6 +87,7 @@ test "agent availability prefers Codex when both CLIs are present" {
     let agents = AgentAvailability { codex: true, claude: true }
     assert agents.ready()
     assert agents.preferred() == "codex"
+    assert agents.preferred_provider() == AgentProvider.Codex
 }
 
 test "PATH discovery checks candidate files" {

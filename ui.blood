@@ -372,10 +372,12 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview {
         let Some(project) = selected_project(s) else { return .None }
-        let _ = agent_commands.try_send(.Start { provider: .Codex, program: s.agents.preferred_path(), working_dir: project.working_dir })
+        let provider = if project.agent_command == "claude" { AgentProvider.Claude } else { s.agents.preferred_provider() }
+        let program = if provider == AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+        let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir })
         s.agent_focused = true
         s.agent_started = true
-        s.agent_status = "Starting codex"
+        s.agent_status = if provider == AgentProvider.Claude { "Starting claude" } else { "Starting codex" }
         return .Redraw
     }
     if ev is terminal.Event.Resize { rows, cols, .. } {
@@ -599,6 +601,7 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
         suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
+    state.agents = AgentAvailability { codex: true, claude: false, codex_path: "/usr/bin/codex", claude_path: "" }
     let commands = std.sync.Channel.new<AgentCommand>(2u64)
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
