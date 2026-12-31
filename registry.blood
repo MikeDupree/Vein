@@ -1,0 +1,58 @@
+namespace blood_workbench
+
+pub struct ProjectRegistry {
+    projects: Vec<Project>,
+    next_id: u64,
+}
+
+pub fn ProjectRegistry.new() -> ProjectRegistry {
+    ProjectRegistry {
+        projects: Vec.new(),
+        next_id: 1,
+    }
+}
+
+pub fn ProjectRegistry.len(registry: ProjectRegistry) -> u64 {
+    registry.projects.len()
+}
+
+pub fn ProjectRegistry.register(move registry: ProjectRegistry, name: str, working_dir: str) -> ProjectRegistry {
+    let project = Project.new(registry.next_id, name, working_dir)
+    registry.projects.push(project)
+    registry.next_id = registry.next_id + 1
+    registry
+}
+
+pub fn ProjectRegistry.get(registry: ProjectRegistry, index: u64) -> Option<Project> {
+    registry.projects.get_cloned(index)
+}
+
+pub fn ProjectRegistry.find_by_id(registry: ProjectRegistry, id: u64) -> Option<Project> {
+    for project in registry.projects {
+        if project.id == id {
+            return .Some(project.clone())
+        }
+    }
+    .None
+}
+
+test "registry starts empty" {
+    let registry = ProjectRegistry.new()
+    assert registry.len() == 0
+}
+
+test "register assigns stable increasing ids" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("first", "/tmp/first")
+    let registry = registry.register("second", "/tmp/second")
+    assert registry.len() == 2
+    let first = registry.find_by_id(1)
+    let second = registry.find_by_id(2)
+    assert first.is_some()
+    assert second.is_some()
+}
+
+test "registry lookup returns none for an unknown id" {
+    let registry = ProjectRegistry.new()
+    assert registry.find_by_id(99).is_none()
+}
