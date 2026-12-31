@@ -245,7 +245,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             .Redraw
         }
         .AgentScan { agents } => {
-            s.agents = agents
+            s.agents = agents.clone()
             .Redraw
         }
         .Quit => .Quit,
@@ -332,7 +332,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview {
         let Some(project) = selected_project(s) else { return .None }
-        let _ = commands.try_send(.Start { working_dir: project.working_dir, rows: 20u16, cols: 96u16 })
+        let _ = commands.try_send(.Start { program: s.agents.preferred_path(), working_dir: project.working_dir, rows: 20u16, cols: 96u16 })
         s.agent_focused = true
         s.agent_started = true
         s.agent_status = "Starting codex"
@@ -354,6 +354,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         let inbox = std.sync.Channel.new<UiMsg>(16)
         defer std.sync.Channel.release(inbox)
         let path_env = match std.sys.Env.var("PATH") { .Some(value) => value, .None => "" }
+        let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "" }
         let agents = discover_agents(path_env)?
         let commands = std.sync.Channel.new<AgentCommand>(16)
         let command_sink = commands.sink()
@@ -381,7 +382,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         let status = 1i32
         scope {
             let worker: std.tasks.Task<(), std.tasks.NoError> = fork {
-                agent_worker(commands, output_sink, waker)
+                agent_worker(commands, output_sink, waker, home)
             }
             let setup_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
                 setup_worker(setup_commands, setup_output_sink, path_env, waker)
