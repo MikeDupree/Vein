@@ -66,7 +66,7 @@ Current controls:
 User settings are stored in strict JSON at:
 
 ```text
-${XDG_CONFIG_HOME:-$HOME/.config}/blood-workbench/settings.json
+${XDG_CONFIG_HOME:-$HOME/.config}/vein.json
 ```
 
 For example, to use `~/dev/github` as the project-root autocomplete source:
@@ -74,7 +74,7 @@ For example, to use `~/dev/github` as the project-root autocomplete source:
 ```json
 {
   "projects": {
-    "root": "~/dev/github"
+    "root": "~/dev"
   }
 }
 ```

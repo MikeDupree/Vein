@@ -16,8 +16,7 @@ pub fn settings_path(config_home: str, home: str) -> str {
     } else {
         config_home.clone()
     }
-    let directory = std.path.join(root, "blood-workbench")
-    std.path.join(directory, "settings.json")
+    std.path.join(root, "vein.json")
 }
 
 pub fn default_registry_path() -> str needs { std.sys.Env } {
@@ -53,5 +52,9 @@ test "registry path falls back to home config directory" {
 }
 
 test "settings path is separate from the registry path" {
-    assert settings_path("", "/Users/demo") == "/Users/demo/.config/blood-workbench/settings.json"
+    assert settings_path("", "/Users/demo") == "/Users/demo/.config/vein.json"
+}
+
+test "settings path honors XDG config home" {
+    assert settings_path("/config", "/Users/demo") == "/config/vein.json"
 }
