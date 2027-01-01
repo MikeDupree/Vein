@@ -6,14 +6,16 @@ pub struct AgentAvailability {
     claude: bool,
     codex_path: str = "",
     claude_path: str = "",
+    codex_runnable: bool = false,
+    claude_runnable: bool = false,
 }
 
 pub fn AgentAvailability.none() -> AgentAvailability {
-    AgentAvailability { codex: false, claude: false, codex_path: "", claude_path: "" }
+    AgentAvailability { codex: false, claude: false, codex_path: "", claude_path: "", codex_runnable: false, claude_runnable: false }
 }
 
 pub fn AgentAvailability.ready(agents: AgentAvailability) -> bool {
-    agents.codex || agents.claude
+    (agents.codex && agents.codex_runnable) || (agents.claude && agents.claude_runnable)
 }
 
 pub fn AgentAvailability.preferred(agents: AgentAvailability) -> str {
@@ -50,12 +52,36 @@ pub fn discover_agents(path_env: str) -> AgentAvailability needs { std.sys.Fs } 
         claude: !claude_path.is_empty(),
         codex_path,
         claude_path,
+        codex_runnable: !codex_path.is_empty(),
+        claude_runnable: !claude_path.is_empty(),
+    }
+}
+
+fn command_is_runnable(path: str) -> bool needs { std.sys.Process } {
+    let command = std.sys.command(path)
+    command.args.push("--version")
+    let _ = try { std.sys.Process.run(command)? } catch {
+        std.sys.IoError { .. } => return false,
+        std.sys.Nonzero { .. } => return false,
+    }
+    true
+}
+
+fn verify_agents(agents: AgentAvailability) -> AgentAvailability needs { std.sys.Process } {
+    AgentAvailability {
+        codex: agents.codex,
+        claude: agents.claude,
+        codex_path: agents.codex_path.clone(),
+        claude_path: agents.claude_path.clone(),
+        codex_runnable: agents.codex && command_is_runnable(agents.codex_path),
+        claude_runnable: agents.claude && command_is_runnable(agents.claude_path),
     }
 }
 
 @derive(Eq, Show)
 enum SetupCommand {
     Rescan,
+    Verify,
     ScanDirectory { path: str },
     Stop,
 }
@@ -66,12 +92,17 @@ fn setup_worker(
     path_env: str,
     waker: terminal.Waker,
     home: str,
-) needs { std.sys.Fs, terminal.TermWakeSys } {
+) needs { std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
             .Rescan => {
-                let agents = try { discover_agents(path_env)? } catch { std.sys.IoError { .. } => AgentAvailability.none() }
+                let agents = try { verify_agents(discover_agents(path_env)?) } catch { std.sys.IoError { .. } => AgentAvailability.none() }
+                let _ = output.try_send(.AgentScan { agents })
+                let _ = waker.wake()
+            }
+            .Verify => {
+                let agents = try { verify_agents(discover_agents(path_env)?) } catch { std.sys.IoError { .. } => AgentAvailability.none() }
                 let _ = output.try_send(.AgentScan { agents })
                 let _ = waker.wake()
             }
@@ -91,7 +122,7 @@ test "agent availability blocks when no supported CLI is present" {
 }
 
 test "agent availability prefers Codex when both CLIs are present" {
-    let agents = AgentAvailability { codex: true, claude: true }
+    let agents = AgentAvailability { codex: true, claude: true, codex_runnable: true, claude_runnable: true }
     assert agents.ready()
     assert agents.preferred() == "codex"
     assert agents.preferred_provider() == AgentProvider.Codex
@@ -101,5 +132,12 @@ test "PATH discovery checks candidate files" {
     provide { std.sys.Host } {
         assert !command_on_path("sh", "/bin:/usr/bin")?.is_empty()
         assert command_on_path("definitely-not-an-agent", "/bin:/usr/bin")?.is_empty()
+    }
+}
+
+test "agent verification checks that a discovered executable runs" {
+    provide { std.sys.Host } {
+        assert command_is_runnable("/bin/sh")
+        assert !command_is_runnable("/definitely/not/an/agent")
     }
 }

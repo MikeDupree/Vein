@@ -122,6 +122,8 @@ fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
             v.divider(foreground: th.border)
             v.text("Codex: ${if s.agents.codex { "available" } else { "not found" }}", foreground: if s.agents.codex { th.accent.foreground } else { th.quiet.foreground })
             v.text("Claude: ${if s.agents.claude { "available" } else { "not found" }}", foreground: if s.agents.claude { th.accent.foreground } else { th.quiet.foreground })
+            if s.agents.codex && !s.agents.codex_runnable { v.text("Codex was found but did not pass verification. Press R to retry.", foreground: th.title.foreground) }
+            if s.agents.claude && !s.agents.claude_runnable { v.text("Claude was found but did not pass verification. Press R to retry.", foreground: th.title.foreground) }
             v.text("", height: .Fill)
             if s.agents.ready() {
                 v.text("Ready — ${s.agents.preferred()} will be used by default.", foreground: th.accent.foreground, bold: true)
@@ -388,7 +390,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             return .Quit
         }
         if tui.matches_chord(tui.chord('r', 0), ev) {
-            let _ = setup_commands.try_send(.Rescan)
+            let _ = setup_commands.try_send(.Verify)
             return .None
         }
         if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.agents.ready() {
@@ -739,7 +741,7 @@ test "startup setup screen enters the workspace only after readiness" {
     }
     let state = test_ui_state(move app)
     state.mode = .Setup
-    state.agents = AgentAvailability { codex: true, claude: false }
+    state.agents = AgentAvailability { codex: true, claude: false, codex_runnable: true }
     let commands = std.sync.Channel.new<AgentCommand>(1u64)
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
@@ -817,7 +819,7 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
         suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
-    state.agents = AgentAvailability { codex: true, claude: false, codex_path: "/usr/bin/codex", claude_path: "" }
+    state.agents = AgentAvailability { codex: true, claude: false, codex_path: "/usr/bin/codex", claude_path: "", codex_runnable: true }
     let commands = std.sync.Channel.new<AgentCommand>(2u64)
     let command_sink = commands.sink()
     let setup_commands = std.sync.Channel.new<SetupCommand>(1u64)
