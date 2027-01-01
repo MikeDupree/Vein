@@ -52,6 +52,8 @@ struct UiState {
     agent_started: bool,
     agent_session_active: bool,
     pulse: bool,
+    agent_output_follow: bool,
+    agent_output_scroll: u32,
     agent_status: str,
     agent_prompt: tui.TextInputState,
     agent_responses: Vec<str>,
@@ -94,8 +96,10 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_started: false,
         agent_session_active: false,
         pulse: false,
+        agent_output_follow: true,
+        agent_output_scroll: 4_000_000_000u32,
         agent_status: "Not started",
-        agent_prompt: tui.TextInputState.single_line(),
+        agent_prompt: tui.TextInputState.multiline(),
         agent_responses: Vec.new(),
         agent_streaming: false,
         project_status: ProjectStatus.unknown(),
@@ -222,7 +226,7 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.scroll("agent-response", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { v =>
                 for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
             }
-            tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions { width: .Fill })
+            tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions { width: .Fill, height: .fixed(3) })
             v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent session paused — Enter resumes focus" }}", foreground: th.quiet.foreground, dim: true)
             v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
         }
@@ -341,7 +345,7 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.text("Enter  focus planner", foreground: theme.muted, dim: true)
         return
     }
-    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { v =>
+    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: if s.agent_output_follow { 4_000_000_000u32 } else { s.agent_output_scroll }, scrollbar: true }) { v =>
         for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
     }
 }
@@ -351,12 +355,13 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
     if s.agent_started || s.agent_focused {
         tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
             width: .Fill,
+            height: .fixed(3),
             foreground: theme.selection,
             border_color: theme.blood,
             placeholder_color: theme.muted,
             bold: true,
         })
-        v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent paused — Enter resumes focus" }}", foreground: theme.muted, dim: true)
+        v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent paused — Enter resumes focus" }}   ${if s.agent_output_follow { "Output follows" } else { "Output paused — End returns to bottom" }}", foreground: theme.muted, dim: true)
     } else {
         v.text("Enter  focus planner", foreground: theme.text)
     }
@@ -808,6 +813,34 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             s.agent_focused = false
             return .Redraw
         }
+        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_UP, 0), ev) {
+            s.agent_output_follow = false
+            s.agent_output_scroll = 0u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_DOWN, 0), ev) {
+            if !s.agent_output_follow {
+                s.agent_output_scroll += 8u32
+            }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_END, 0), ev) {
+            s.agent_output_follow = true
+            s.agent_output_scroll = 4_000_000_000u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            let prompt = s.agent_prompt.text()
+            if prompt.is_empty() { return .None }
+            let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
+            s.agent_responses.push("> ${prompt}")
+            s.agent_streaming = false
+            s.agent_output_follow = true
+            s.agent_output_scroll = 4_000_000_000u32
+            s.agent_prompt.clear()
+            s.agent_status = "Working"
+            return .Redraw
+        }
         let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
         return match s.agent_prompt.handle_key(tui.KeyEvent { code, mods, kind }) {
             .Changed => .Redraw,
@@ -1092,8 +1125,10 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agent_started: false,
         agent_session_active: false,
         pulse: false,
+        agent_output_follow: true,
+        agent_output_scroll: 4_000_000_000u32,
         agent_status: "Not started",
-        agent_prompt: tui.TextInputState.single_line(),
+        agent_prompt: tui.TextInputState.multiline(),
         agent_responses: Vec.new(),
         agent_streaming: false,
         project_status: ProjectStatus.unknown(),
