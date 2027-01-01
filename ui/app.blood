@@ -363,7 +363,7 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     if s.agent_responses.len() == 0 {
         v.text("No planner output yet.", foreground: theme.muted)
-        v.text("Enter  focus planner", foreground: theme.muted, dim: true)
+        v.text(icon_prompt(), foreground: theme.muted, dim: true)
         return
     }
     let columns = std.u16.to_u64(v.width())
@@ -420,9 +420,10 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
             placeholder_color: theme.muted,
             bold: true,
         })
-        v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Enter focus prompt" }}   ${if s.agent_output_follow { "Output follows" } else { "Output paused — End returns to bottom" }}", foreground: theme.muted, dim: true)
+        v.text(if s.agent_focused { if s.pulse { icon_prompt() } else { icon_terminal() } } else { icon_prompt() }, foreground: if s.agent_focused { vein_pulse_color(theme, s.pulse) } else { theme.muted }, bold: s.agent_focused)
+        v.text(if s.agent_output_follow { "Output follows" } else { "Output paused — End returns to bottom" }, foreground: theme.muted, dim: true)
     } else {
-        v.text("Enter  focus planner", foreground: theme.text)
+        v.text(icon_prompt(), foreground: if s.pulse { vein_pulse_color(theme, true) } else { theme.muted }, bold: true)
     }
 }
 
@@ -1341,7 +1342,8 @@ test "workspace shell renders a compact project rail and panes" {
     assert harness.contains("WORKSPACE")
     assert harness.contains("OVERVIEW")
     assert harness.contains("RESULTS")
-    assert harness.contains("Enter  focus planner")
+    assert harness.contains("❯")
+    assert !harness.contains("Enter  focus planner")
     assert harness.contains("H/L or Tab panes")
     assert harness.contains("demo")
 }

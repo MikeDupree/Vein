@@ -7,6 +7,7 @@ fn icon_agent() -> str { "✦" }
 fn icon_session() -> str { "◷" }
 fn icon_context() -> str { "≡" }
 fn icon_terminal() -> str { "›" }
+fn icon_prompt() -> str { "❯" }
 fn icon_git() -> str { "⑂" }
 fn icon_active() -> str { "◆" }
 fn icon_idle() -> str { "○" }
@@ -19,5 +20,6 @@ test "Vein icons use standard Unicode rather than private-use glyphs" {
     assert icon_vein() == "❖"
     assert icon_project() == "◇"
     assert icon_agent() == "✦"
+    assert icon_prompt() == "❯"
     assert icon_success() == "✓"
 }
