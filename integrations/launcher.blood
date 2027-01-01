@@ -128,7 +128,7 @@ fn launch_worker(
             }
             .GitStatus { working_dir } => {
                 let command = std.sys.command("git")
-                command.cwd = working_dir
+                command.cwd = resolved_working_dir(working_dir, home.clone())
                 command.args.push("status")
                 command.args.push("--porcelain=v1")
                 command.args.push("--branch")
@@ -148,7 +148,7 @@ fn launch_worker(
                 let _ = waker.wake()
             }
             .LoadContext { project_dir } => {
-                let result = try { load_session_context_or_empty(project_dir)? } catch {
+                let result = try { load_session_context_or_empty(resolved_working_dir(project_dir, home.clone()))? } catch {
                     std.sys.IoError { .. } => "",
                     std.NotFound { .. } => "",
                     std.Malformed { .. } => "",
