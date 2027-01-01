@@ -246,6 +246,22 @@ fn review_style(surface: ReviewSurface, row: u64, col: u64) -> tui.Style {
     tui.Style { foreground: vt.Color.to_packed(style.fg()), background: vt.Color.to_packed(style.bg()), attributes: 0 }
 }
 
+fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
+    let line = surface.visible_row_text(row)
+    if line.is_empty() { return }
+    let color_col = 0u64
+    for col in 0..line.len() {
+        let glyph = surface.grapheme(row, col)
+        if !glyph.is_empty() && glyph != " " {
+            color_col = col
+            break
+        }
+    }
+    v.rich(width: .Fill, height: .fixed(1), wrap: false) { v =>
+        v.span(line, review_style(surface, row, color_col))
+    }
+}
+
 fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
@@ -291,12 +307,7 @@ fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.text("${project.working_dir} — ${s.review_status}", foreground: th.quiet.foreground)
             v.divider(foreground: th.border)
             for row in 0..s.review_surface.rows() {
-                let line = s.review_surface.visible_row_text(row)
-                if !line.is_empty() {
-                    v.rich(width: .Fill, height: .fixed(1), wrap: false) { v =>
-                        v.span(line, review_style(s.review_surface, row, 0u64))
-                    }
-                }
+                draw_review_row(s.review_surface, row, mut v)
             }
             v.text("Esc  back", foreground: th.quiet.foreground, dim: true)
         }
