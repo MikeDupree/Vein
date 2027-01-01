@@ -70,34 +70,33 @@ main
         └── SessionSummaryScreen
 ```
 
-Suggested source layout:
+Current source layout:
 
 ```text
-src/
+app/
+  controller.blood
   main.blood
-  app/
-    controller.blood
-    state.blood
-  domain/
-    project.blood
-    session.blood
-    context.blood
-  persistence/
-    registry_store.blood
-    context_store.blood
-  integrations/
-    process_launcher.blood
-    git_status.blood
-  ui/
-    selector.blood
-    overview.blood
-    summary.blood
-    theme.blood
-tests/
-  ...
+domain/
+  project.blood
+  registry.blood
+  achievements.blood
+persistence/
+  config.blood
+  settings.blood
+  registry_store.blood
+  session_store.blood
+integrations/
+  launcher.blood
+  agents/
+    codex.blood
+    setup.blood
+    terminal.blood
+    pty_legacy.blood
+ui/
+  app.blood
 ```
 
-The exact Blood package/file conventions should follow the installed toolchain and the existing `village-sim` project where compatible.
+The files retain the `blood_workbench` namespace. Blood internal subfolders do not require separate manifests, so this layout reduces root sprawl without creating unnecessary package boundaries. The UI remains the next candidate for a focused split once screen-specific changes justify it.
 
 ## 5. Application state
 
