@@ -195,7 +195,13 @@ fn json_claude_delta(line: str) -> Option<str> fails { std.json.Bad } {
     .None
 }
 
-fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+fn json_claude_session_id(line: str) -> Option<str> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let root = std.json.Cursor.new(bytes.view_of())
+    root.opt_str("session_id")?
+}
+
+fn run_claude_session(program: str, working_dir: str, project_id: u64, saved_session_id: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
     } else {
@@ -212,12 +218,20 @@ fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel
     command.args.push("stream-json")
     command.args.push("--verbose")
     command.args.push("--include-partial-messages")
+    if !saved_session_id.is_empty() {
+        command.args.push("--resume")
+        command.args.push(saved_session_id.clone())
+    }
     let child = try { std.sys.spawn_io(command, std.sys.SpawnOptions.piped())? } catch {
         std.sys.IoError { .. } => {
             let _ = output.try_send(.AgentError { text: "Could not start Claude" })
             let _ = waker.wake()
             return
         }
+    }
+    if saved_session_id.is_empty() {
+        let bootstrap = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(planner_bootstrap())}}}"
+        send_codex_json(mut child, bootstrap)
     }
     let pending = ""
     let buffer = std.bytes.Bytes.new()
@@ -239,6 +253,11 @@ fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel
                 } else {
                     let line = std.text.from_utf8_lossy(pending_bytes.view_range(0u64, at))
                     pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
+                    let next_session = try { json_claude_session_id(line)? } catch { std.json.Bad { .. } => .None }
+                    if next_session is .Some(next_session) {
+                        let _ = output.try_send(.AgentSession { project_id, provider: "claude", session_id: next_session })
+                        let _ = waker.wake()
+                    }
                     let delta = try { json_claude_delta(line)? } catch { std.json.Bad { .. } => .None }
                     let Some(delta) = delta else { continue }
                     if !delta.is_empty() {
@@ -259,7 +278,7 @@ fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel
             let next = commands.try_recv()
             match next {
                 .Ok(.Prompt { text }) => {
-                    let message = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(text)}}}"
+                    let message = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(planner_prompt(text))}}}"
                     send_codex_json(mut child, message)
                     let _ = output.try_send(.AgentStatus { text: "Working" })
                     let _ = waker.wake()
@@ -292,7 +311,7 @@ fn agent_service_worker(
                 working_dir = next_dir
                 match provider {
                     .Codex => run_codex_app_server(program.clone(), working_dir.clone(), project_id, session_id.clone(), commands, output, waker, home.clone()),
-                    .Claude => run_claude_session(program.clone(), working_dir.clone(), commands, output, waker, home.clone()),
+                    .Claude => run_claude_session(program.clone(), working_dir.clone(), project_id, session_id.clone(), commands, output, waker, home.clone()),
                 }
             }
             .Prompt { text } => {
@@ -325,6 +344,11 @@ test "Claude stream parser extracts content deltas" {
     let delta = json_claude_delta("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"text\":\"OK\"}}}")?
     assert delta == .Some("OK")
     assert json_claude_delta("{\"type\":\"result\",\"result\":\"OK\"}")? is .None
+}
+
+test "Claude stream parser exposes the durable session id" {
+    let id = json_claude_session_id("{\"type\":\"system\",\"session_id\":\"claude-123\"}")?
+    assert id == .Some("claude-123")
 }
 
 test "planner prompt establishes a read-only orchestration boundary" {
