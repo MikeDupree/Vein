@@ -369,7 +369,8 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
     let columns = std.u16.to_u64(v.width())
     let rows = std.u16.to_u64(v.height())
     let content_width = if columns > 34u64 { columns - 34u64 } else { 1u64 }
-    let viewport = if rows > 22u64 { rows - 22u64 } else { 1u64 }
+    let reserved_rows = planner_results_reserved_rows(planner_prompt_rows(s.agent_prompt.text()), s.agent_output_follow)
+    let viewport = if rows > reserved_rows { rows - reserved_rows } else { 1u64 }
     let max_scroll = planner_output_max_scroll(s.agent_responses.clone(), content_width, viewport)
     let manual_scroll = if s.agent_output_scroll < max_scroll { s.agent_output_scroll } else { max_scroll }
     let follow_scroll = if s.agent_output_follow { max_scroll } else if max_scroll > manual_scroll { max_scroll - manual_scroll } else { 0u32 }
@@ -418,6 +419,10 @@ fn planner_prompt_rows(text: str) -> u16 {
     }
     let bounded = if rows > 3u64 { 3u64 } else { rows }
     std.u64.to_u16(bounded)
+}
+
+fn planner_results_reserved_rows(prompt_rows: u16, following: bool) -> u64 {
+    18u64 + std.u16.to_u64(prompt_rows) + if following { 0u64 } else { 1u64 }
 }
 
 fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
@@ -1699,6 +1704,8 @@ test "planner prompt stays compact and expands for long text" {
     assert planner_prompt_rows("") == 1u16
     assert planner_prompt_rows("short prompt") == 1u16
     assert planner_prompt_rows("1234567890123456789012345678901234567890123456789012345678901234567890") == 2u16
+    assert planner_results_reserved_rows(1u16, true) == 19u64
+    assert planner_results_reserved_rows(3u16, false) == 22u64
 }
 
 test "planner echoes are identified for crimson rendering" {
