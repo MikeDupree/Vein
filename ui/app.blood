@@ -62,6 +62,7 @@ struct UiState {
     review_picker: bool,
     review_commits: Vec<ReviewCommit>,
     review_selected: u64,
+    review_scroll: u64,
     review_surface: ReviewSurface,
     review_status: str,
     settings_dirty: bool,
@@ -99,6 +100,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         review_picker: false,
         review_commits: Vec.new(),
         review_selected: 0,
+        review_scroll: 0,
         review_surface: ReviewSurface.new(1024u64, 240u64),
         review_status: "Not loaded",
         settings_dirty: false,
@@ -262,6 +264,19 @@ fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
     }
 }
 
+fn review_content_rows(surface: ReviewSurface) -> u64 {
+    let last = 0u64
+    for row in 0..surface.rows() {
+        if !surface.visible_row_text(row).is_empty() { last = row + 1u64 }
+    }
+    last
+}
+
+fn review_scroll_max(surface: ReviewSurface, viewport: u64) -> u64 {
+    let total = review_content_rows(surface)
+    if total > viewport { total - viewport } else { 0u64 }
+}
+
 fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
@@ -304,12 +319,16 @@ fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
                 return
             }
             v.text(project.name, foreground: th.title.foreground, bold: true)
-            v.text("${project.working_dir} — ${s.review_status}", foreground: th.quiet.foreground)
+            let total = review_content_rows(s.review_surface)
+            let first = if total == 0u64 { 0u64 } else { s.review_scroll + 1u64 }
+            let last = if s.review_scroll + 24u64 < total { s.review_scroll + 24u64 } else { total }
+            v.text("${project.working_dir} — ${s.review_status} — lines ${first}-${last}/${total}", foreground: th.quiet.foreground)
             v.divider(foreground: th.border)
-            for row in 0..s.review_surface.rows() {
+            let end = if s.review_scroll + 24u64 < s.review_surface.rows() { s.review_scroll + 24u64 } else { s.review_surface.rows() }
+            for row in s.review_scroll..end {
                 draw_review_row(s.review_surface, row, mut v)
             }
-            v.text("Esc  back", foreground: th.quiet.foreground, dim: true)
+            v.text("J / K or arrows  scroll    U / D  page    Esc  back", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -446,6 +465,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .ReviewLoaded { text } => {
             s.review_surface.clear()
             s.review_surface.feed_str(text)
+            s.review_scroll = 0
             s.review_status = "Loaded with syntax colors"
             .Redraw
         }
@@ -541,6 +561,23 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
                 return .Redraw
             }
             return .None
+        }
+        let max_scroll = review_scroll_max(s.review_surface, 24u64)
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            if s.review_scroll > 0 { s.review_scroll -= 1 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.review_scroll < max_scroll { s.review_scroll += 1 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('u', 0), ev) {
+            if s.review_scroll > 12u64 { s.review_scroll -= 12u64 } else { s.review_scroll = 0 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('d', 0), ev) {
+            s.review_scroll = if s.review_scroll + 12u64 < max_scroll { s.review_scroll + 12u64 } else { max_scroll }
+            return .Redraw
         }
         return .None
     }
@@ -825,6 +862,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             review_picker: false,
             review_commits: Vec.new(),
             review_selected: 0,
+            review_scroll: 0,
             review_surface: ReviewSurface.new(1024u64, 240u64),
             review_status: "Not loaded",
         settings_dirty: false,
@@ -995,6 +1033,14 @@ test "headless review mode renders captured diff output" {
     assert harness.contains("CODE CHANGES")
     assert harness.contains("removed")
     assert harness.contains("added")
+}
+
+test "review mode calculates a bounded scroll range" {
+    let surface = ReviewSurface.new(8u64, 40u64)
+    surface.feed_str("one\ntwo\nthree\nfour")
+    assert review_content_rows(surface) == 4u64
+    assert review_scroll_max(surface, 2u64) == 2u64
+    assert review_scroll_max(surface, 8u64) == 0u64
 }
 
 test "Enter starts and focuses the agent session, Esc returns to Vein" {
