@@ -9,6 +9,49 @@ pub struct AgentTerminal {
     screen: vt.Terminal,
 }
 
+pub struct ReviewSurface {
+    screen: vt.Terminal,
+}
+
+pub fn ReviewSurface.new(rows: u64, cols: u64) -> ReviewSurface {
+    ReviewSurface { screen: vt.Terminal.new(rows, cols) }
+}
+
+pub fn ReviewSurface.clear(mut surface: ReviewSurface) {
+    surface.screen.reset()
+}
+
+pub fn ReviewSurface.feed_str(mut surface: ReviewSurface, text: str) {
+    surface.screen.feed_str(text)
+}
+
+pub fn ReviewSurface.rows(surface: ReviewSurface) -> u64 {
+    surface.screen.rows()
+}
+
+pub fn ReviewSurface.row_text(surface: ReviewSurface, row: u64) -> str {
+    surface.screen.row_text(row)
+}
+
+pub fn ReviewSurface.format_vt(surface: ReviewSurface, rows: u64) -> str {
+    surface.screen.format_vt(rows)
+}
+
+pub fn ReviewSurface.grapheme(surface: ReviewSurface, row: u64, col: u64) -> str {
+    surface.screen.grapheme_at(row, col)
+}
+
+pub fn ReviewSurface.style(surface: ReviewSurface, row: u64, col: u64) -> vt.Style {
+    surface.screen.style_at(row, col)
+}
+
+test "review surface preserves ANSI syntax colors" {
+    let surface = ReviewSurface.new(4u64, 20u64)
+    surface.feed_str("\u{1b}[31mremoved\u{1b}[0m")
+    assert surface.row_text(0u64).contains("removed") || surface.row_text(1u64).contains("removed")
+    assert surface.format_vt(4u64).contains("\u{1b}[")
+}
+
 pub fn AgentTerminal.new(rows: u64, cols: u64) -> AgentTerminal {
     AgentTerminal { screen: vt.Terminal.new(rows, cols) }
 }
