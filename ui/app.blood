@@ -600,6 +600,11 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         }
         .AgentScan { agents } => {
             s.agents = agents.clone()
+            if s.mode == .Setup && agents.ready() {
+                s.app.settings.agent.command = agents.preferred()
+                s.settings_dirty = true
+                s.mode = .Selector
+            }
             .Redraw
         }
         .DirectoryScan { path, suggestions } => {
@@ -1054,7 +1059,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
     let state = UiState {
         app,
         selected: 0,
-        mode: .Setup,
+        mode: if agents.ready() { .Selector } else { .Setup },
         path_input: tui.TextInputState.single_line(),
         picker_active: false,
         picker_path: "",
@@ -1210,6 +1215,21 @@ test "startup setup screen enters the workspace only after readiness" {
     std.sync.Channel.release(move native_commands)
     std.sync.Sink.release(move launch_sink)
     std.sync.Channel.release(move launch_commands)
+}
+
+test "ready agent scan automatically leaves startup" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Setup
+    let _ = update(mut state, .AgentScan { agents: AgentAvailability { codex: true, claude: false, codex_runnable: true } })
+    assert state.mode == .Selector
+    assert state.settings_dirty
 }
 
 test "agent input forwards a press once and ignores key release" {
