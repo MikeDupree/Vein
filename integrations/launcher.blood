@@ -26,21 +26,26 @@ fn parse_git_status(text: str) -> ProjectStatus {
     ProjectStatus { branch, worktree: if dirty { .Dirty } else { .Clean }, untracked_count }
 }
 
-fn run_interactive_tool(program: str, args: Vec<str>, working_dir: str) needs { std.sys.Process } fails { std.sys.IoError } {
+fn run_interactive_tool(program: str, args: Vec<str>, working_dir: str, home: str) needs { std.sys.Process } fails { std.sys.IoError } {
     let argv = Vec.new<std.bytes.Bytes>()
     argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(program)))
     for arg in args {
         argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg)))
     }
     let command = std.sys.RawCommand.new(move argv)
-    command.in_dir(working_dir)
+    let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
+        std.path.join(home, working_dir[2..].clone())
+    } else {
+        working_dir
+    }
+    command.in_dir(resolved_working_dir)
     let _ = std.sys.run_raw_inherit(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
 }
 
-fn run_terminal_handoff(command: LaunchCommand) needs { std.sys.Process } fails { std.sys.IoError } {
+fn run_terminal_handoff(command: LaunchCommand, home: str) needs { std.sys.Process } fails { std.sys.IoError } {
     match command {
         .Run { tool, program, args, working_dir } if tool == .Editor || tool == .GitReview || tool == .Terminal => {
-            run_interactive_tool(program, args, working_dir)?
+            run_interactive_tool(program, args, working_dir, home)?
         }
         _ => (),
     }
@@ -50,13 +55,14 @@ fn launch_worker(
     commands: std.sync.Channel<LaunchCommand>,
     output: std.sync.Sink<UiMsg>,
     waker: terminal.Waker,
+    home: str,
 ) needs { std.sys.Process, std.sys.Fs, terminal.TermWakeSys } {
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
             .Run { tool, program, args, working_dir } => {
                 if tool == .Editor || tool == .GitReview || tool == .Terminal {
-                    let result = try { run_interactive_tool(program, args, working_dir)? } catch {
+                    let result = try { run_interactive_tool(program, args, working_dir, home)? } catch {
                         std.sys.IoError { .. } => {
                             let _ = output.try_send(.ToolError { tool, text: "Could not start interactive tool" })
                             let _ = waker.wake()

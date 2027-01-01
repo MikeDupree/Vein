@@ -613,7 +613,7 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
             agent_service_worker(agent_commands, agent_output_sink, waker, home)
         }
         let launch_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
-            launch_worker(launch_commands, launch_output_sink, waker)
+            launch_worker(launch_commands, launch_output_sink, waker, home)
         }
         status = tui.run(
             mut rt, mut state, config, wake, inbox,
@@ -685,7 +685,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         let Some(command) = state.pending_tool.take() else { break }
         state.mode = .Selector
         let succeeded = true
-        let _ = try { run_terminal_handoff(command)? } catch {
+        let _ = try { run_terminal_handoff(command, home.clone())? } catch {
             std.sys.IoError { .. } => succeeded = false,
         }
         state.agent_status = if succeeded { "Interactive tool exited" } else { "Interactive tool failed to start" }
