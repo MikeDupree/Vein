@@ -28,6 +28,10 @@ fn send_codex_json(mut child: std.sys.IoChild, message: str) needs { std.sys.Pro
     let _ = try { child.write_all(bytes.view_of())? } catch { std.sys.IoError { .. } => () }
 }
 
+fn planner_prompt(text: str) -> str {
+    "You are Vein's planning orchestrator. You may inspect the project, but you must not edit files, run mutating commands, or claim work is complete. Help the user clarify goals and break work into tasks. When execution is appropriate, propose one structured task with a title, goal, instructions, and verification commands. Wait for Vein to approve the task before any worker executes it.\n\nUser request:\n${text}"
+}
+
 fn app_server_thread_id(line: str) -> Option<str> fails { std.json.Bad } {
     let bytes = std.bytes.of_str(line)
     let root = std.json.Cursor.new(bytes.view_of())
@@ -80,6 +84,10 @@ fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Chann
     }
     let command = std.sys.command(program)
     command.cwd = resolved_working_dir.clone()
+    command.args.push("-c")
+    command.args.push("sandbox_mode=read-only")
+    command.args.push("-c")
+    command.args.push("approval_policy=never")
     command.args.push("app-server")
     command.args.push("--stdio")
     let child = try { std.sys.spawn_io(command, std.sys.SpawnOptions.piped())? } catch {
@@ -137,7 +145,7 @@ fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Chann
                         let _ = output.try_send(.AgentError { text: "Codex session is still starting" })
                         let _ = waker.wake()
                     } else {
-                        let message = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"turn/start\",\"params\":{\"threadId\":${std.json.encode(thread_id.clone())},\"input\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}]}}"
+                        let message = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"turn/start\",\"params\":{\"threadId\":${std.json.encode(thread_id.clone())},\"input\":[{\"type\":\"text\",\"text\":${std.json.encode(planner_prompt(text))}}]}}"
                         send_codex_json(mut child, message)
                         let _ = output.try_send(.AgentStatus { text: "Working" })
                         let _ = waker.wake()
@@ -179,6 +187,8 @@ fn run_claude_session(program: str, working_dir: str, commands: std.sync.Channel
     }
     let command = std.sys.command(program)
     command.cwd = resolved_working_dir
+    command.args.push("--permission-mode")
+    command.args.push("plan")
     command.args.push("-p")
     command.args.push("--input-format")
     command.args.push("stream-json")
@@ -301,4 +311,12 @@ test "Claude stream parser extracts content deltas" {
     let delta = json_claude_delta("{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"text\":\"OK\"}}}")?
     assert delta == .Some("OK")
     assert json_claude_delta("{\"type\":\"result\",\"result\":\"OK\"}")? is .None
+}
+
+test "planner prompt establishes a read-only orchestration boundary" {
+    let prompt = planner_prompt("Add task persistence")
+    assert prompt.contains("planning orchestrator")
+    assert prompt.contains("must not edit files")
+    assert prompt.contains("structured task")
+    assert prompt.contains("Add task persistence")
 }

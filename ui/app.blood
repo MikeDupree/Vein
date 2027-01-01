@@ -208,10 +208,10 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
         }
     }
     if s.agent_started || s.agent_focused {
-        tui.kit.panel(mut v, "agent", "CODEX AGENT", width: .Fill, height: .Fill) { v =>
+        tui.kit.panel(mut v, "agent", "PLANNER", width: .Fill, height: .Fill) { v =>
             for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
             v.text("", height: .Fill)
-            tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask Codex to do something...")
+            tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...")
             v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent session paused — Enter resumes focus" }}", foreground: th.quiet.foreground, dim: true)
             v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
         }
@@ -791,7 +791,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir })
         s.agent_focused = true
         s.agent_started = true
-        s.agent_status = if provider == AgentProvider.Claude { "Starting claude" } else { "Starting codex" }
+        s.agent_status = if provider == AgentProvider.Claude { "Starting planner (claude)" } else { "Starting planner (codex)" }
         return .Redraw
     }
     if overview {
@@ -1180,7 +1180,7 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     std.sync.Channel.release(move launch_commands)
 }
 
-test "agent output is decoded into the visible Codex pane" {
+test "planner output is decoded into the visible planner pane" {
     let registry = ProjectRegistry.new()
     let registry = registry.register("demo", "/tmp/demo")
     let app = AppController {
@@ -1197,7 +1197,7 @@ test "agent output is decoded into the visible Codex pane" {
     let harness = tui.TestApp.new<UiMsg>(100, 32)
     let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
     assert harness.contains("hello from codex")
-    assert harness.contains("CODEX AGENT")
+    assert harness.contains("PLANNER")
 }
 
 test "streamed agent deltas render as one wrapped response" {

@@ -1,0 +1,152 @@
+namespace blood_workbench
+
+@derive(Eq, Show, std.Json) pub enum TaskStatus {
+    Ready,
+    Queued,
+    Running,
+    AwaitingApproval,
+    AwaitingInput,
+    ReviewRequired,
+    Completed,
+    Failed,
+    Canceled,
+}
+
+@derive(Eq, Show, std.Json) pub struct TaskProposal {
+    title: str,
+    goal: str,
+    instructions: Vec<str>,
+    verification: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json) pub struct Task {
+    id: u64,
+    project_id: u64,
+    title: str,
+    goal: str,
+    status: TaskStatus,
+    planner_thread_id: str,
+    worker_thread_id: str,
+    summary: str,
+    error: str,
+    changed_files: Vec<str>,
+    verification: Vec<str>,
+    created_at: str,
+    started_at: str,
+    completed_at: str,
+}
+
+@derive(Eq, Show, std.Json) pub struct TaskDocument {
+    schema_version: u64,
+    tasks: Vec<Task>,
+    next_id: u64,
+}
+
+pub fn TaskProposal.valid(proposal: TaskProposal) -> bool {
+    !proposal.title.is_empty() && !proposal.goal.is_empty()
+}
+
+pub fn decode_task_proposal(contents: str) -> TaskProposal fails { std.json.Bad } {
+    std.json.decode<TaskProposal>(contents)?
+}
+
+pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move timestamp: str) -> Task {
+    Task {
+        id,
+        project_id,
+        title: proposal.title.clone(),
+        goal: proposal.goal.clone(),
+        status: .Ready,
+        planner_thread_id: "",
+        worker_thread_id: "",
+        summary: "",
+        error: "",
+        changed_files: Vec.new(),
+        verification: proposal.verification.clone(),
+        created_at: timestamp,
+        started_at: "",
+        completed_at: "",
+    }
+}
+
+pub fn Task.queue(move task: Task) -> Task {
+    task.status = .Queued
+    task
+}
+
+pub fn Task.start(move task: Task, move timestamp: str) -> Task {
+    task.status = .Running
+    task.started_at = timestamp
+    task
+}
+
+pub fn Task.request_review(move task: Task, move summary: str, move files: Vec<str>) -> Task {
+    task.status = .ReviewRequired
+    task.summary = summary
+    task.changed_files = files
+    task
+}
+
+pub fn Task.complete(move task: Task, move timestamp: str) -> Task {
+    task.status = .Completed
+    task.completed_at = timestamp
+    task
+}
+
+pub fn Task.fail(move task: Task, move message: str) -> Task {
+    task.status = .Failed
+    task.error = message
+    task
+}
+
+pub fn TaskDocument.new() -> TaskDocument {
+    TaskDocument { schema_version: 1u64, tasks: Vec.new(), next_id: 1u64 }
+}
+
+pub fn encode_tasks(document: TaskDocument) -> str {
+    std.json.encode(document)
+}
+
+pub fn decode_tasks(contents: str) -> TaskDocument fails { std.json.Bad } {
+    std.json.decode<TaskDocument>(contents)?
+}
+
+test "task proposal requires a title and goal" {
+    let valid = TaskProposal { title: "Add tests", goal: "Cover the task lifecycle", instructions: Vec.new(), verification: Vec.new() }
+    let invalid = TaskProposal { title: "", goal: "", instructions: Vec.new(), verification: Vec.new() }
+    assert valid.valid()
+    assert !invalid.valid()
+}
+
+test "task proposal JSON is the planner handoff contract" {
+    let proposal = decode_task_proposal(r#"{
+        "title": "Add task persistence",
+        "goal": "Persist tasks under the project",
+        "instructions": ["Define JSON document", "Add round trip tests"],
+        "verification": ["blood test"]
+    }"#)?
+    assert proposal.title == "Add task persistence"
+    assert proposal.instructions.len() == 2u64
+    assert proposal.verification[0] == "blood test"
+}
+
+test "task lifecycle moves from proposal to review" {
+    let proposal = TaskProposal { title: "Implement feature", goal: "Make the requested change", instructions: Vec.new(), verification: Vec.new() }
+    let task = Task.from_proposal(1u64, 7u64, proposal, "created")
+    assert task.status == .Ready
+    let task = task.queue()
+    let task = task.start("started")
+    assert task.status == .Running
+    let files = Vec.new<str>()
+    files.push("ui/app.blood")
+    let task = task.request_review("Implementation complete", files)
+    assert task.status == .ReviewRequired
+    assert task.changed_files.len() == 1u64
+}
+
+test "task document round trips with a schema version" {
+    let document = TaskDocument.new()
+    let restored = decode_tasks(encode_tasks(document))?
+    assert restored.schema_version == 1u64
+    assert restored.next_id == 1u64
+}
