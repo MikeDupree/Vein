@@ -266,7 +266,7 @@ fn task_status_label(status: TaskStatus) -> str {
 
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(28), height: .Fill) { v =>
+    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(28), height: .Fill, border: .Single, border_color: theme.border) { v =>
         if s.app.registry_len() == 0 {
             v.text("No projects registered.", foreground: theme.muted)
             v.text("A  add project", foreground: theme.muted, dim: true)
@@ -337,10 +337,10 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
 
 fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
+    tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v =>
         v.col(width: .Fill, height: .Fill) { v =>
-            tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug) { v => draw_workspace_overview(mut s, mut v) }
-            tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill) { v => draw_workspace_results(mut s, mut v) }
+            tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug, border: .Single, border_color: theme.border) { v => draw_workspace_overview(mut s, mut v) }
+            tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v => draw_workspace_results(mut s, mut v) }
             tui.kit.panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
@@ -358,7 +358,7 @@ fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             match s.app.state() {
-                .ProjectSelector => tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
+                .ProjectSelector => tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v =>
                     v.text("Select a project or task to begin.", foreground: theme.text, bold: true)
                     v.text("The selected project will open here.", foreground: theme.muted)
                 },
