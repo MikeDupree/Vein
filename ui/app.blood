@@ -54,6 +54,7 @@ struct UiState {
     summary_input: tui.TextInputState,
     session_context: str,
     agents: AgentAvailability,
+    pending_tool: Option<LaunchCommand>,
     settings_dirty: bool,
     dirty: bool,
 }
@@ -84,6 +85,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         summary_input: tui.TextInputState.single_line(),
         session_context: "",
         agents: AgentAvailability.none(),
+        pending_tool: .None,
         settings_dirty: false,
         dirty: false,
     }
@@ -560,9 +562,9 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         } else { .None }
         match launch {
             .Some(command) => {
-                let _ = launch_commands.try_send(command)
+                s.pending_tool = .Some(command)
                 s.agent_status = "Launching tool"
-                return .Redraw
+                return .Quit
             }
             .None => (),
         }
@@ -575,108 +577,122 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     .None
 }
 
+fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
+    let config = tui.RunConfig { title: "Blood Workbench", tick_ms: 0 }
+    let rt = tui.Runtime.new<UiMsg>(100, 32, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let inbox = std.sync.Channel.new<UiMsg>(16)
+    defer std.sync.Channel.release(inbox)
+    let commands = std.sync.Channel.new<AgentCommand>(16)
+    let command_sink = commands.sink()
+    let event_commands = command_sink.share()
+    let output_sink = inbox.sink()
+    let setup_commands = std.sync.Channel.new<SetupCommand>(4)
+    let setup_command_sink = setup_commands.sink()
+    let setup_event_commands = setup_command_sink.share()
+    let setup_output_sink = inbox.sink()
+    let agent_commands = std.sync.Channel.new<AgentServiceCommand>(8)
+    let agent_command_sink = agent_commands.sink()
+    let agent_event_commands = agent_command_sink.share()
+    let agent_output_sink = inbox.sink()
+    let launch_commands = std.sync.Channel.new<LaunchCommand>(8)
+    let launch_command_sink = launch_commands.sink()
+    let launch_event_commands = launch_command_sink.share()
+    let launch_output_sink = inbox.sink()
+    let waker = wake.waker()
+    let status = 1i32
+    scope {
+        let worker: std.tasks.Task<(), std.tasks.NoError> = fork {
+            agent_worker(commands, output_sink, waker, home)
+        }
+        let setup_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+            setup_worker(setup_commands, setup_output_sink, path_env, waker, home)
+        }
+        let native_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+            agent_service_worker(agent_commands, agent_output_sink, waker, home)
+        }
+        let launch_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+            launch_worker(launch_commands, launch_output_sink, waker)
+        }
+        status = tui.run(
+            mut rt, mut state, config, wake, inbox,
+            { mut s, mut v => draw(mut s, mut v) },
+            { mut s, move msg => update(mut s, msg) },
+            { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, agent_event_commands, launch_event_commands) },
+        )
+        std.sync.Sink.release(move event_commands)
+        let _ = command_sink.try_send(.Stop)
+        std.sync.Sink.release(move command_sink)
+        std.tasks.Task.join_ok<()> (move worker)
+        let _ = setup_command_sink.try_send(.Stop)
+        std.sync.Sink.release(move setup_event_commands)
+        std.sync.Sink.release(move setup_command_sink)
+        std.tasks.Task.join_ok<()> (move setup_worker_task)
+        let _ = agent_command_sink.try_send(.Stop)
+        std.sync.Sink.release(move agent_event_commands)
+        std.sync.Sink.release(move agent_command_sink)
+        std.tasks.Task.join_ok<()> (move native_worker_task)
+        let _ = launch_command_sink.try_send(.Stop)
+        std.sync.Sink.release(move launch_event_commands)
+        std.sync.Sink.release(move launch_command_sink)
+        std.tasks.Task.join_ok<()> (move launch_worker_task)
+        std.sync.Channel.release(move commands)
+        std.sync.Sink.release(move output_sink)
+        std.sync.Channel.release(move setup_commands)
+        std.sync.Sink.release(move setup_output_sink)
+        std.sync.Channel.release(move agent_commands)
+        std.sync.Sink.release(move agent_output_sink)
+        std.sync.Channel.release(move launch_commands)
+        std.sync.Sink.release(move launch_output_sink)
+    }
+    (state, status)
+}
+
 pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
-        let config = tui.RunConfig { title: "Blood Workbench", tick_ms: 0 }
-        let rt = tui.Runtime.new<UiMsg>(100, 32, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
-        let wake = terminal.WakeChannel.open()
-        defer terminal.WakeChannel.close(move wake)
-        let inbox = std.sync.Channel.new<UiMsg>(16)
-        defer std.sync.Channel.release(inbox)
-        let path_env = match std.sys.Env.var("PATH") { .Some(value) => value, .None => "" }
-        let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "" }
-        let agents = discover_agents(path_env)?
-        let commands = std.sync.Channel.new<AgentCommand>(16)
-        let command_sink = commands.sink()
-        let event_commands = command_sink.share()
-        let output_sink = inbox.sink()
-        let setup_commands = std.sync.Channel.new<SetupCommand>(4)
-        let setup_command_sink = setup_commands.sink()
-        let setup_event_commands = setup_command_sink.share()
-        let setup_output_sink = inbox.sink()
-        let agent_commands = std.sync.Channel.new<AgentServiceCommand>(8)
-        let agent_command_sink = agent_commands.sink()
-        let agent_event_commands = agent_command_sink.share()
-        let agent_output_sink = inbox.sink()
-        let launch_commands = std.sync.Channel.new<LaunchCommand>(8)
-        let launch_command_sink = launch_commands.sink()
-        let launch_event_commands = launch_command_sink.share()
-        let launch_output_sink = inbox.sink()
-        let waker = wake.waker()
-        let state = UiState {
-            app,
-            selected: 0,
-            mode: .Setup,
-            path_input: tui.TextInputState.single_line(),
-            picker_active: false,
-            picker_path: "",
-            suggestion_index: 0,
-            agent_terminal: AgentTerminal.new(20u64, 96u64),
-            agent_focused: false,
-            agent_started: false,
-            agent_status: "Not started",
-            agent_prompt: tui.TextInputState.single_line(),
-            agent_responses: Vec.new(),
-            agent_streaming: false,
-            project_status: ProjectStatus.unknown(),
-            git_diagnostic: "",
-            summary_input: tui.TextInputState.single_line(),
-            session_context: "",
-            agents,
-            settings_dirty: false,
-            dirty: false,
+    let path_env = match std.sys.Env.var("PATH") { .Some(value) => value, .None => "" }
+    let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "" }
+    let agents = discover_agents(path_env.clone())?
+    let state = UiState {
+        app,
+        selected: 0,
+        mode: .Setup,
+        path_input: tui.TextInputState.single_line(),
+        picker_active: false,
+        picker_path: "",
+        suggestion_index: 0,
+        agent_terminal: AgentTerminal.new(20u64, 96u64),
+        agent_focused: false,
+        agent_started: false,
+        agent_status: "Not started",
+        agent_prompt: tui.TextInputState.single_line(),
+        agent_responses: Vec.new(),
+        agent_streaming: false,
+        project_status: ProjectStatus.unknown(),
+        git_diagnostic: "",
+        summary_input: tui.TextInputState.single_line(),
+        session_context: "",
+        agents,
+        pending_tool: .None,
+        settings_dirty: false,
+        dirty: false,
+    }
+    let status = 1i32
+    loop {
+        let (next_state, cycle_status) = run_tui_cycle(move state, path_env.clone(), home.clone())?
+        state = next_state
+        status = cycle_status
+        let Some(command) = state.pending_tool.take() else { break }
+        state.mode = .Selector
+        let succeeded = true
+        let _ = try { run_terminal_handoff(command)? } catch {
+            std.sys.IoError { .. } => succeeded = false,
         }
-        let status = 1i32
-        scope {
-            let worker: std.tasks.Task<(), std.tasks.NoError> = fork {
-                agent_worker(commands, output_sink, waker, home)
-            }
-            let setup_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
-                setup_worker(setup_commands, setup_output_sink, path_env, waker, home)
-            }
-            let native_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
-                agent_service_worker(agent_commands, agent_output_sink, waker, home)
-            }
-            let launch_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
-                launch_worker(launch_commands, launch_output_sink, waker)
-            }
-            status = tui.run(
-                mut rt, mut state, config, wake, inbox,
-                { mut s, mut v => draw(mut s, mut v) },
-                { mut s, move msg => update(mut s, msg) },
-                { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, agent_event_commands, launch_event_commands) },
-            )
-            std.sync.Sink.release(move event_commands)
-            let _ = command_sink.try_send(.Stop)
-            std.sync.Sink.release(move command_sink)
-            std.tasks.Task.join_ok<()> (move worker)
-            let _ = setup_command_sink.try_send(.Stop)
-            std.sync.Sink.release(move setup_event_commands)
-            std.sync.Sink.release(move setup_command_sink)
-            std.tasks.Task.join_ok<()> (move setup_worker_task)
-            let _ = agent_command_sink.try_send(.Stop)
-            std.sync.Sink.release(move agent_event_commands)
-            std.sync.Sink.release(move agent_command_sink)
-            std.tasks.Task.join_ok<()> (move native_worker_task)
-            let _ = launch_command_sink.try_send(.Stop)
-            std.sync.Sink.release(move launch_event_commands)
-            std.sync.Sink.release(move launch_command_sink)
-            std.tasks.Task.join_ok<()> (move launch_worker_task)
-            std.sync.Channel.release(move commands)
-            std.sync.Sink.release(move output_sink)
-            std.sync.Channel.release(move setup_commands)
-            std.sync.Sink.release(move setup_output_sink)
-            std.sync.Channel.release(move agent_commands)
-            std.sync.Sink.release(move agent_output_sink)
-            std.sync.Channel.release(move launch_commands)
-            std.sync.Sink.release(move launch_output_sink)
-        }
-        if state.dirty {
-            save_registry(state.app.registry_path, state.app.registry)?
-        }
-        if state.settings_dirty {
-            save_settings(default_settings_path(), state.app.settings)?
-        }
-        if status == 0 { 0 } else { 1 }
+        state.agent_status = if succeeded { "Interactive tool exited" } else { "Interactive tool failed to start" }
+    }
+    if state.dirty { save_registry(state.app.registry_path, state.app.registry)? }
+    if state.settings_dirty { save_settings(default_settings_path(), state.app.settings)? }
+    if status == 0 { 0 } else { 1 }
 }
 
 test "selector starts on the first project" {
