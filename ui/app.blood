@@ -978,6 +978,22 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             .None => .None,
         }
     }
+    if s.workspace_mode == .Focused && s.workspace_pane == .Results {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            s.workspace_mode = .Navigate
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            s.agent_output_follow = false
+            s.agent_output_scroll += 1u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.agent_output_scroll > 0u32 { s.agent_output_scroll -= 1u32 }
+            if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
+            return .Redraw
+        }
+    }
     if s.app.state() is .SessionSummary {
         if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
             return update(mut s, .Back)
@@ -1096,6 +1112,10 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Sidebar {
         return update(mut s, .Open)
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Results {
+        s.workspace_mode = .Focused
+        return .Redraw
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Prompt {
         let Some(project) = selected_project(s) else { return .None }
@@ -1578,10 +1598,20 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     assert state.workspace_mode == .Navigate
     let h_key = terminal.Event.Key { code: 'h', mods: 0, kind: terminal.KEY_PRESS, key: 'h', us_key: .None }
     let l_key = terminal.Event.Key { code: 'l', mods: 0, kind: terminal.KEY_PRESS, key: 'l', us_key: .None }
+    let k_key = terminal.Event.Key { code: 'k', mods: 0, kind: terminal.KEY_PRESS, key: 'k', us_key: .None }
     let _ = on_key(mut state, h_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Sidebar
     let _ = on_key(mut state, l_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Overview
+    let j_key = terminal.Event.Key { code: 'j', mods: 0, kind: terminal.KEY_PRESS, key: 'j', us_key: .None }
+    let _ = on_key(mut state, j_key, command_sink, setup_sink, native_sink, launch_sink)
+    assert state.workspace_pane == .Results
+    let _ = on_key(mut state, enter, command_sink, setup_sink, native_sink, launch_sink)
+    assert state.workspace_mode == .Focused
+    let _ = on_key(mut state, k_key, command_sink, setup_sink, native_sink, launch_sink)
+    assert state.agent_output_scroll > 0u32
+    let _ = on_key(mut state, escape, command_sink, setup_sink, native_sink, launch_sink)
+    assert state.workspace_mode == .Navigate
     std.sync.Sink.release(move command_sink)
     std.sync.Channel.release(move commands)
     std.sync.Sink.release(move setup_sink)
