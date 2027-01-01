@@ -118,7 +118,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
 fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Project selector")
+        vein_bar(mut v, "status", "VEIN", "Project selector")
         tui.kit.panel(mut v, "projects", "PROJECTS", width: .Fill, height: .Fill) { v =>
             if s.app.registry_len() == 0 {
                 v.text("No projects registered.", foreground: th.quiet.foreground)
@@ -141,7 +141,7 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(2)) { v =>
-        tui.kit.status_bar(mut v, "status", "VEIN STARTUP", "Agent readiness")
+        vein_bar(mut v, "status", "VEIN STARTUP", "Agent readiness")
         tui.kit.panel(mut v, "setup", "SETUP CHECK", width: .Fill, height: .Fill) { v =>
             v.text("Welcome to Vein", foreground: th.title.foreground, bold: true)
             v.text("Checking for supported AI agents on your PATH.", foreground: th.text.foreground)
@@ -170,7 +170,7 @@ fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Register project")
+        vein_bar(mut v, "status", "VEIN", "Register project")
         tui.kit.panel(mut v, "register", "REGISTER PROJECT", width: .Fill, height: .Fill) { v =>
             v.text("Working directory", foreground: th.title.foreground, bold: true)
             tui.text_input(mut v, "path", mut s.path_input, "/absolute/path")
@@ -242,7 +242,7 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Project overview")
+        vein_bar(mut v, "status", "VEIN", "Project overview")
         tui.kit.panel(mut v, "overview", "PROJECT OVERVIEW", width: .Fill, height: .Fill) { v => draw_overview_body(mut s, mut v) }
     }
 }
@@ -272,6 +272,19 @@ fn vein_panel<Msg>(mut v: tui.View<Msg>, key: str, title: str, layout: tui.Box, 
             v.divider(foreground: theme.border)
         }
         body(mut v)
+    }
+}
+
+fn vein_bar<Msg>(mut v: tui.View<Msg>, key: str, left: str, right: str) {
+    let theme = vein_theme()
+    v.keyed(key) { v =>
+        v.col(width: .Fill, height: .Hug, background: theme.surface, padding: .x(1)) { v =>
+            v.row(width: .Fill, height: .Hug) { v =>
+                v.text(left, foreground: theme.selection, bold: true)
+                v.text("", width: .Fill)
+                v.text(right, foreground: theme.muted)
+            }
+        }
     }
 }
 
@@ -365,7 +378,7 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     v.col(width: .Fill, height: .Fill, background: theme.background, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
+        vein_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             match s.app.state() {
@@ -377,14 +390,14 @@ fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
                 .SessionSummary { .. } => draw_summary(mut s, mut v),
             }
         }
-        tui.kit.status_bar(mut v, "actions", "J/K projects   Enter planner   G changes   T terminal", if s.agent_status.is_empty() { "Ready" } else { s.agent_status })
+        vein_bar(mut v, "actions", "J/K projects   Enter planner   G changes   T terminal", if s.agent_status.is_empty() { "Ready" } else { s.agent_status })
     }
 }
 
 fn draw_summary(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Session summary")
+        vein_bar(mut v, "status", "VEIN", "Session summary")
         tui.kit.panel(mut v, "summary", "SESSION SUMMARY", width: .Fill, height: .Fill) { v =>
             v.text("What did you accomplish in this session?", foreground: th.title.foreground, bold: true)
             tui.text_input(mut v, "summary-input", mut s.summary_input, "Describe completed work...")
@@ -446,7 +459,7 @@ fn review_focus_scroll(surface: ReviewSurface) -> u64 {
 fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Choose code changes")
+        vein_bar(mut v, "status", "VEIN", "Choose code changes")
         tui.kit.panel(mut v, "review-picker", "REVIEW CHANGES", width: .Fill, height: .Fill) { v =>
             let Some(project) = selected_project(s) else {
                 v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
@@ -478,7 +491,7 @@ fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Code review")
+        vein_bar(mut v, "status", "VEIN", "Code review")
         tui.kit.panel(mut v, "review", "CODE CHANGES", width: .Fill, height: .Fill) { v =>
             let Some(project) = selected_project(s) else {
                 v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
