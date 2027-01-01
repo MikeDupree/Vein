@@ -33,6 +33,17 @@ pub fn ReviewSurface.row_text(surface: ReviewSurface, row: u64) -> str {
     surface.screen.row_text(row)
 }
 
+pub fn ReviewSurface.visible_row_text(surface: ReviewSurface, row: u64) -> str {
+    let line = surface.screen.row_text(row)
+    let end = line.len()
+    while end > 0u64 {
+        let last = line.byte(end - 1u64)
+        if last != 32u8 && last != 9u8 { break }
+        end -= 1u64
+    }
+    line[..end].clone()
+}
+
 pub fn ReviewSurface.format_vt(surface: ReviewSurface, rows: u64) -> str {
     surface.screen.format_vt(rows)
 }
@@ -50,6 +61,12 @@ test "review surface preserves ANSI syntax colors" {
     surface.feed_str("\u{1b}[31mremoved\u{1b}[0m")
     assert surface.row_text(0u64).contains("removed") || surface.row_text(1u64).contains("removed")
     assert surface.format_vt(4u64).contains("\u{1b}[")
+}
+
+test "review surface exposes only visible row content" {
+    let surface = ReviewSurface.new(2u64, 20u64)
+    surface.feed_str("  indented text")
+    assert surface.visible_row_text(0u64) == "  indented text"
 }
 
 pub fn AgentTerminal.new(rows: u64, cols: u64) -> AgentTerminal {
