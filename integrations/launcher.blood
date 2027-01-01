@@ -53,8 +53,8 @@ fn parse_review_commits(text: str) -> Vec<ReviewCommit> {
 
 fn review_diff_command(target: ReviewTarget) -> str {
     match target {
-        .WorkingTree => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=side-by-side DFT_WIDTH=160 DFT_COLOR=always git -c diff.external=difft diff HEAD; else git diff --color=always HEAD; fi",
-        .Commit { hash } => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=side-by-side DFT_WIDTH=160 DFT_COLOR=always git -c diff.external=difft diff ${hash}^ ${hash}; else git diff --color=always ${hash}^ ${hash}; fi",
+        .WorkingTree => "git diff --color=always --unified=20 HEAD",
+        .Commit { hash } => "git diff --color=always --unified=20 ${hash}^ ${hash}",
     }
 }
 
@@ -276,6 +276,8 @@ test "review commit parser keeps hashes and subjects" {
 }
 
 test "review diff command distinguishes working tree and commit targets" {
-    assert review_diff_command(.WorkingTree).contains("diff HEAD")
-    assert review_diff_command(.Commit { hash: "abc123" }).contains("diff abc123^ abc123")
+    assert review_diff_command(.WorkingTree).contains("git diff")
+    assert review_diff_command(.WorkingTree).contains("HEAD")
+    assert review_diff_command(.WorkingTree).contains("--unified=20")
+    assert review_diff_command(.Commit { hash: "abc123" }).contains("abc123^ abc123")
 }

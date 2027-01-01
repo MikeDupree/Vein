@@ -466,7 +466,7 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.review_surface.clear()
             s.review_surface.feed_str(text)
             s.review_scroll = 0
-            s.review_status = "Loaded with syntax colors"
+            s.review_status = "Loaded inline diff"
             .Redraw
         }
         .ReviewCommits { commits } => {
