@@ -378,7 +378,7 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     v.col(width: .Fill, height: .Fill, background: theme.background, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
+        vein_bar(mut v, "status", icon_vein(), if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             match s.app.state() {
