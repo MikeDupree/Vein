@@ -264,9 +264,20 @@ fn task_status_label(status: TaskStatus) -> str {
     }
 }
 
+fn vein_panel<Msg>(mut v: tui.View<Msg>, key: str, title: str, layout: tui.Box, body: (mut tui.View<Msg>) -> ()) {
+    let theme = vein_theme()
+    tui.kit.panel(mut v, key, "", layout) { v =>
+        if !title.is_empty() {
+            v.text(title, foreground: theme.selection, bold: true)
+            v.divider(foreground: theme.border)
+        }
+        body(mut v)
+    }
+}
+
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(28), height: .Fill, border: .Single, border_color: theme.border) { v =>
+    vein_panel(mut v, "workspace-sidebar", "PROJECTS", tui.Box { width: .fixed(28), height: .Fill, border: .Single, border_color: theme.border }) { v =>
         if s.app.registry_len() == 0 {
             v.text("No projects registered.", foreground: theme.muted)
             v.text("A  add project", foreground: theme.muted, dim: true)
@@ -337,11 +348,11 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
 
 fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v =>
+    vein_panel(mut v, "workspace-main", "WORKSPACE", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: theme.border }) { v =>
         v.col(width: .Fill, height: .Fill) { v =>
-            tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug, border: .Single, border_color: theme.border) { v => draw_workspace_overview(mut s, mut v) }
-            tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v => draw_workspace_results(mut s, mut v) }
-            tui.kit.panel(mut v, "workspace-prompt", "", tui.Box {
+            vein_panel(mut v, "workspace-overview", "OVERVIEW", tui.Box { width: .Fill, height: .Hug, border: .Single, border_color: theme.border }) { v => draw_workspace_overview(mut s, mut v) }
+            vein_panel(mut v, "workspace-results", "RESULTS", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: theme.border }) { v => draw_workspace_results(mut s, mut v) }
+            vein_panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
                 border_color: theme.blood,
@@ -358,7 +369,7 @@ fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             match s.app.state() {
-                .ProjectSelector => tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v =>
+                .ProjectSelector => vein_panel(mut v, "workspace-main", "WORKSPACE", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: theme.border }) { v =>
                     v.text("Select a project or task to begin.", foreground: theme.text, bold: true)
                     v.text("The selected project will open here.", foreground: theme.muted)
                 },
