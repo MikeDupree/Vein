@@ -435,7 +435,9 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
                 bold: true,
             })
         }
-        v.text(if s.agent_output_follow { "Output follows" } else { "Output paused — End returns to bottom" }, foreground: theme.muted, dim: true)
+        if !s.agent_output_follow {
+            v.text("Output paused — End returns to bottom", foreground: theme.muted, dim: true)
+        }
     } else {
         v.text(icon_prompt(), foreground: if s.pulse { vein_pulse_color(theme, true) } else { theme.muted }, bold: true)
     }
