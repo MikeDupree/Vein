@@ -246,22 +246,14 @@ fn review_style(surface: ReviewSurface, row: u64, col: u64) -> tui.Style {
     tui.Style { foreground: vt.Color.to_packed(style.fg()), background: vt.Color.to_packed(style.bg()), attributes: 0 }
 }
 
-fn review_gutter_offset(line: str) -> u64 {
-    let first = 0u64
-    while first < line.len() && (line.byte(first) == 32u8 || line.byte(first) == 9u8) { first += 1u64 }
-    if first >= 3u64 { 3u64 } else { 0u64 }
-}
-
 fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
-    let raw_line = surface.visible_row_text(row)
-    let offset = review_gutter_offset(raw_line)
-    let line = raw_line[offset..].clone()
+    let line = surface.visible_row_text(row)
     if line.is_empty() { return }
     let color_col = 0u64
     for col in 0..line.len() {
         let byte = line.byte(col)
-        if col >= 5u64 && byte != 32u8 && byte != 9u8 {
-            color_col = col + offset
+        if byte != 32u8 && byte != 9u8 {
+            color_col = col
             break
         }
     }
@@ -1003,13 +995,6 @@ test "headless review mode renders captured diff output" {
     assert harness.contains("CODE CHANGES")
     assert harness.contains("removed")
     assert harness.contains("added")
-}
-
-test "review rows remove difft change-prefix padding only" {
-    assert review_gutter_offset("  77            assert value") == 0u64
-    assert review_gutter_offset("     81            test value") == 3u64
-    assert review_gutter_offset("   81            test value") == 3u64
-    assert review_gutter_offset("integrations/agents/terminal.blood --- Text") == 0u64
 }
 
 test "Enter starts and focuses the agent session, Esc returns to Vein" {

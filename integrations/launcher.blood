@@ -53,8 +53,8 @@ fn parse_review_commits(text: str) -> Vec<ReviewCommit> {
 
 fn review_diff_command(target: ReviewTarget) -> str {
     match target {
-        .WorkingTree => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=inline DFT_COLOR=always git -c diff.external=difft diff HEAD; else git diff --color=always HEAD; fi",
-        .Commit { hash } => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=inline DFT_COLOR=always git -c diff.external=difft diff ${hash}^ ${hash}; else git diff --color=always ${hash}^ ${hash}; fi",
+        .WorkingTree => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=side-by-side DFT_WIDTH=160 DFT_COLOR=always git -c diff.external=difft diff HEAD; else git diff --color=always HEAD; fi",
+        .Commit { hash } => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=side-by-side DFT_WIDTH=160 DFT_COLOR=always git -c diff.external=difft diff ${hash}^ ${hash}; else git diff --color=always ${hash}^ ${hash}; fi",
     }
 }
 
