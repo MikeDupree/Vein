@@ -409,18 +409,32 @@ fn planner_output_max_scroll(responses: Vec<str>, width: u64, viewport: u64) -> 
     std.u64.to_u32(max_scroll)
 }
 
+fn planner_prompt_rows(text: str) -> u16 {
+    let rows = 1u64
+    for line in std.text.lines(text) {
+        let columns = std.text.str_width(line)
+        let wrapped = if columns == 0u64 { 1u64 } else { (columns + 63u64) / 64u64 }
+        if wrapped > rows { rows = wrapped }
+    }
+    let bounded = if rows > 3u64 { 3u64 } else { rows }
+    std.u64.to_u16(bounded)
+}
+
 fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     if s.agent_started || s.agent_focused {
-        tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
-            width: .Fill,
-            height: .fixed(3),
-            foreground: theme.selection,
-            border_color: theme.blood,
-            placeholder_color: theme.muted,
-            bold: true,
-        })
-        v.text(if s.agent_focused { if s.pulse { icon_prompt() } else { icon_terminal() } } else { icon_prompt() }, foreground: if s.agent_focused { vein_pulse_color(theme, s.pulse) } else { theme.muted }, bold: s.agent_focused)
+        let input_rows = planner_prompt_rows(s.agent_prompt.text())
+        v.row(width: .Fill, height: .fixed(input_rows)) { v =>
+            v.text(if s.agent_focused { if s.pulse { icon_prompt() } else { icon_terminal() } } else { icon_prompt() }, width: .fixed(2), height: .fixed(input_rows), foreground: if s.agent_focused { vein_pulse_color(theme, s.pulse) } else { theme.muted }, bold: s.agent_focused)
+            tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
+                width: .Fill,
+                height: .fixed(input_rows),
+                foreground: theme.selection,
+                border_color: theme.blood,
+                placeholder_color: theme.muted,
+                bold: true,
+            })
+        }
         v.text(if s.agent_output_follow { "Output follows" } else { "Output paused — End returns to bottom" }, foreground: theme.muted, dim: true)
     } else {
         v.text(icon_prompt(), foreground: if s.pulse { vein_pulse_color(theme, true) } else { theme.muted }, bold: true)
@@ -1647,6 +1661,12 @@ test "planner output row estimate accounts for explicit lines" {
     let wrapped = Vec.new<str>()
     wrapped.push("12345678901234567890")
     assert planner_output_max_scroll(wrapped, 10u64, 1u64) == 1u32
+}
+
+test "planner prompt stays compact and expands for long text" {
+    assert planner_prompt_rows("") == 1u16
+    assert planner_prompt_rows("short prompt") == 1u16
+    assert planner_prompt_rows("1234567890123456789012345678901234567890123456789012345678901234567890") == 2u16
 }
 
 test "planner echoes are identified for crimson rendering" {
