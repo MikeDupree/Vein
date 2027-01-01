@@ -26,6 +26,14 @@ fn parse_git_status(text: str) -> ProjectStatus {
     ProjectStatus { branch, worktree: if dirty { .Dirty } else { .Clean }, untracked_count }
 }
 
+fn resolved_working_dir(working_dir: str, home: str) -> str {
+    if working_dir.starts_with("~/") && !home.is_empty() {
+        std.path.join(home, working_dir[2..].clone())
+    } else {
+        working_dir
+    }
+}
+
 fn run_interactive_tool(program: str, args: Vec<str>, working_dir: str, home: str) needs { std.sys.Process } fails { std.sys.IoError } {
     let argv = Vec.new<std.bytes.Bytes>()
     argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(program)))
@@ -33,12 +41,7 @@ fn run_interactive_tool(program: str, args: Vec<str>, working_dir: str, home: st
         argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg)))
     }
     let command = std.sys.RawCommand.new(move argv)
-    let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
-        std.path.join(home, working_dir[2..].clone())
-    } else {
-        working_dir
-    }
-    command.in_dir(resolved_working_dir)
+    command.in_dir(resolved_working_dir(working_dir, home))
     let _ = std.sys.run_raw_inherit(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
 }
 
@@ -172,6 +175,11 @@ test "launcher command preserves executable arguments and directory" {
         }
         _ => assert false
     }
+}
+
+test "interactive handoff expands home-relative project paths" {
+    assert resolved_working_dir("~/dev/github/vein", "/Users/demo") == "/Users/demo/dev/github/vein"
+    assert resolved_working_dir("/tmp/demo", "/Users/demo") == "/tmp/demo"
 }
 
 test "git status parser reports branch dirtiness and untracked files" {
