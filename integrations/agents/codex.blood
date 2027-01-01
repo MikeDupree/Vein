@@ -29,7 +29,7 @@ fn send_codex_json(mut child: std.sys.IoChild, message: str) needs { std.sys.Pro
 }
 
 fn planner_prompt(text: str) -> str {
-    "You are Vein's planning orchestrator. You may inspect the project, but you must not edit files, run mutating commands, or claim work is complete. Help the user clarify goals and break work into tasks. When execution is appropriate, propose one structured task with a title, goal, instructions, and verification commands. Wait for Vein to approve the task before any worker executes it.\n\nUser request:\n${text}"
+    "You are Vein's planning orchestrator. You may inspect the project, but you must not edit files, run mutating commands, or claim work is complete. Help the user clarify goals and break work into tasks. When execution is appropriate, end your response with exactly this marker followed by one JSON object: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Do not emit the marker until the task is well-defined. Wait for Vein to approve the task before any worker executes it.\n\nUser request:\n${text}"
 }
 
 fn app_server_thread_id(line: str) -> Option<str> fails { std.json.Bad } {
@@ -317,6 +317,6 @@ test "planner prompt establishes a read-only orchestration boundary" {
     let prompt = planner_prompt("Add task persistence")
     assert prompt.contains("planning orchestrator")
     assert prompt.contains("must not edit files")
-    assert prompt.contains("structured task")
+    assert prompt.contains("VEIN_TASK_PROPOSAL")
     assert prompt.contains("Add task persistence")
 }

@@ -65,6 +65,8 @@ struct UiState {
     review_scroll: u64,
     review_surface: ReviewSurface,
     review_status: str,
+    tasks: Vec<Task>,
+    pending_proposal: Option<TaskProposal>,
     settings_dirty: bool,
     dirty: bool,
 }
@@ -103,6 +105,8 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         review_scroll: 0,
         review_surface: ReviewSurface.new(1024u64, 240u64),
         review_status: "Not loaded",
+        tasks: Vec.new(),
+        pending_proposal: .None,
         settings_dirty: false,
         dirty: false,
     }
@@ -216,6 +220,16 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
         }
     }
+    match s.pending_proposal {
+        .Some(proposal) => {
+            tui.kit.panel(mut v, "task-proposal", "TASK PROPOSAL", width: .Fill, height: .Hug) { v =>
+                v.text(proposal.title, foreground: th.accent.foreground, bold: true)
+                v.text(proposal.goal, foreground: th.text.foreground)
+                v.text("Y  create queued task    N  reject proposal", foreground: th.quiet.foreground, dim: true)
+            }
+        }
+        .None => (),
+    }
     if s.agent_status != "Not started" && !s.agent_focused { v.text("Tool status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true) }
     v.text("", height: .Fill)
     v.text("Enter  focus agent    E  editor    G  Git    T  terminal    F  finish", foreground: th.quiet.foreground, dim: true)
@@ -236,6 +250,20 @@ fn workspace_task_status(s: UiState) -> str {
     else { "ready" }
 }
 
+fn task_status_label(status: TaskStatus) -> str {
+    match status {
+        .Ready => "ready",
+        .Queued => "queued",
+        .Running => "running",
+        .AwaitingApproval => "awaiting approval",
+        .AwaitingInput => "awaiting input",
+        .ReviewRequired => "review required",
+        .Completed => "completed",
+        .Failed => "failed",
+        .Canceled => "canceled",
+    }
+}
+
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(32), height: .Fill) { v =>
@@ -249,8 +277,15 @@ fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
                 v.text("${marker}${project.name}", foreground: if index == s.selected { theme.selection } else { theme.text }, bold: index == s.selected)
                 if index == s.selected {
                     v.text("  TASKS", foreground: theme.muted, dim: true)
-                    v.text("  > Current work", foreground: theme.text)
-                    v.text("    ${workspace_task_status(s)}", foreground: theme.muted, dim: true)
+                    if s.tasks.len() == 0 {
+                        v.text("  > Current work", foreground: theme.text)
+                        v.text("    ${workspace_task_status(s)}", foreground: theme.muted, dim: true)
+                    } else {
+                        for task in s.tasks {
+                            v.text("  > ${task.title}", foreground: theme.text)
+                            v.text("    ${task_status_label(task.status)}", foreground: theme.muted, dim: true)
+                        }
+                    }
                 }
             }
         }
@@ -517,6 +552,14 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         }
         .AgentReady => {
             s.agent_status = "Ready"
+            if s.agent_responses.len() > 0 {
+                let Some(response) = s.agent_responses.get_cloned(s.agent_responses.len() - 1u64) else { return .Redraw }
+                let proposal = try { extract_task_proposal(response)? } catch { std.json.Bad { .. } => .None }
+                if proposal.is_some() {
+                    s.pending_proposal = proposal
+                    s.agent_status = "Task proposal ready"
+                }
+            }
             .Redraw
         }
         .ToolExited { tool, status } => {
@@ -645,6 +688,19 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             return .Redraw
         }
         return .None
+    }
+    if tui.matches_chord(tui.chord('y', 0), ev) {
+        let Some(proposal) = s.pending_proposal.take() else { return .None }
+        let Some(project) = selected_project(s) else { return .None }
+        let task = Task.from_proposal(s.tasks.len() + 1u64, project.id, proposal, "created").queue()
+        s.tasks.push(task)
+        s.agent_status = "Task queued — worker pending"
+        return .Redraw
+    }
+    if tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
+        s.pending_proposal = .None
+        s.agent_status = "Task proposal rejected"
+        return .Redraw
     }
     if s.agent_focused {
         if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
@@ -930,6 +986,8 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             review_scroll: 0,
             review_surface: ReviewSurface.new(1024u64, 240u64),
             review_status: "Not loaded",
+            tasks: Vec.new(),
+            pending_proposal: .None,
         settings_dirty: false,
         dirty: false,
     }
@@ -1198,6 +1256,28 @@ test "planner output is decoded into the visible planner pane" {
     let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
     assert harness.contains("hello from codex")
     assert harness.contains("PLANNER")
+}
+
+test "planner proposal becomes visible task approval state" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectOverview { project_id: 1 },
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.agent_started = true
+    let _ = update(mut state, .AgentResponse { text: "VEIN_TASK_PROPOSAL {\"title\":\"Add tests\",\"goal\":\"Cover the task flow\",\"instructions\":[],\"verification\":[]}" })
+    let _ = update(mut state, .AgentReady)
+    assert state.pending_proposal.is_some()
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
+    assert harness.contains("TASK PROPOSAL")
+    assert harness.contains("Add tests")
+    assert harness.contains("create queued task")
 }
 
 test "streamed agent deltas render as one wrapped response" {

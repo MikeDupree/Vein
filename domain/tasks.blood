@@ -50,6 +50,16 @@ pub fn decode_task_proposal(contents: str) -> TaskProposal fails { std.json.Bad 
     std.json.decode<TaskProposal>(contents)?
 }
 
+pub fn extract_task_proposal(text: str) -> Option<TaskProposal> fails { std.json.Bad } {
+    let marker = try { text.find("VEIN_TASK_PROPOSAL")? } catch { std.NotFound { .. } => return .None }
+    let start = try { text.find_from("{", marker)? } catch { std.NotFound { .. } => return .None }
+    let end = text.len()
+    while end > start && text.byte(end - 1u64) != 125u8 { end -= 1u64 }
+    if end <= start { return .None }
+    let proposal = try { decode_task_proposal(text[start..end].clone())? } catch { std.json.Bad { .. } => return .None }
+    if proposal.valid() { .Some(proposal) } else { .None }
+}
+
 pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move timestamp: str) -> Task {
     Task {
         id,
@@ -128,6 +138,14 @@ test "task proposal JSON is the planner handoff contract" {
     assert proposal.title == "Add task persistence"
     assert proposal.instructions.len() == 2u64
     assert proposal.verification[0] == "blood test"
+}
+
+test "planner marker extracts a valid task proposal from streamed text" {
+    let proposal = extract_task_proposal("I am ready.\nVEIN_TASK_PROPOSAL\n{\"title\":\"Add tests\",\"goal\":\"Cover the feature\",\"instructions\":[],\"verification\":[\"blood test\"]}")?
+    match proposal {
+        .Some(value) => assert value.title == "Add tests"
+        .None => assert false
+    }
 }
 
 test "task lifecycle moves from proposal to review" {
