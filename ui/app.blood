@@ -356,10 +356,14 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.text("Enter  focus planner", foreground: theme.muted, dim: true)
         return
     }
-    let total_rows = planner_output_rows(s.agent_responses.clone(), 64u64)
-    let max_scroll = if total_rows > 12u64 { total_rows - 12u64 } else { 0u64 }
-    let follow_scroll = std.u64.to_u32(max_scroll)
-    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: if s.agent_output_follow { follow_scroll } else { s.agent_output_scroll }, scrollbar: true }) { v =>
+    let columns = std.u16.to_u64(v.width())
+    let rows = std.u16.to_u64(v.height())
+    let content_width = if columns > 34u64 { columns - 34u64 } else { 1u64 }
+    let viewport = if rows > 22u64 { rows - 22u64 } else { 1u64 }
+    let max_scroll = planner_output_max_scroll(s.agent_responses.clone(), content_width, viewport)
+    let manual_scroll = if s.agent_output_scroll < max_scroll { s.agent_output_scroll } else { max_scroll }
+    let follow_scroll = if s.agent_output_follow { max_scroll } else if max_scroll > manual_scroll { max_scroll - manual_scroll } else { 0u32 }
+    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: follow_scroll, scrollbar: true }) { v =>
         for response in s.agent_responses {
             v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { theme.blood } else { theme.text })
         }
@@ -389,9 +393,9 @@ fn planner_output_rows(responses: Vec<str>, width: u64) -> u64 {
     total
 }
 
-fn planner_output_max_scroll(responses: Vec<str>) -> u32 {
-    let total_rows = planner_output_rows(responses, 64u64)
-    let max_scroll = if total_rows > 12u64 { total_rows - 12u64 } else { 0u64 }
+fn planner_output_max_scroll(responses: Vec<str>, width: u64, viewport: u64) -> u32 {
+    let total_rows = planner_output_rows(responses, width)
+    let max_scroll = if total_rows > viewport { total_rows - viewport } else { 0u64 }
     std.u64.to_u32(max_scroll)
 }
 
@@ -871,19 +875,18 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             return .Redraw
         }
         if s.workspace_pane == .Results {
-            let max_scroll = planner_output_max_scroll(s.agent_responses.clone())
             if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
                 if s.agent_output_follow {
                     s.agent_output_follow = false
-                    s.agent_output_scroll = if max_scroll > 0u32 { max_scroll - 1u32 } else { 0u32 }
-                } else if s.agent_output_scroll > 0u32 {
-                    s.agent_output_scroll -= 1u32
+                    s.agent_output_scroll = 1u32
+                } else {
+                    s.agent_output_scroll += 1u32
                 }
                 return .Redraw
             }
             if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-                if s.agent_output_scroll < max_scroll { s.agent_output_scroll += 1u32 }
-                if s.agent_output_scroll >= max_scroll { s.agent_output_follow = true }
+                if s.agent_output_scroll > 0u32 { s.agent_output_scroll -= 1u32 }
+                if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
                 return .Redraw
             }
         }
@@ -895,12 +898,13 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         }
         if tui.matches_chord(tui.chord(terminal.KEY_PAGE_UP, 0), ev) {
             s.agent_output_follow = false
-            s.agent_output_scroll = 0u32
+            s.agent_output_scroll += 8u32
             return .Redraw
         }
         if tui.matches_chord(tui.chord(terminal.KEY_PAGE_DOWN, 0), ev) {
             if !s.agent_output_follow {
-                s.agent_output_scroll += 8u32
+                if s.agent_output_scroll > 8u32 { s.agent_output_scroll -= 8u32 } else { s.agent_output_scroll = 0u32 }
+                if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
             }
             return .Redraw
         }
@@ -1597,6 +1601,9 @@ test "planner output row estimate accounts for explicit lines" {
     let responses = Vec.new<str>()
     responses.push("first line\nsecond line")
     assert planner_output_rows(responses, 64u64) == 2u64
+    let wrapped = Vec.new<str>()
+    wrapped.push("12345678901234567890")
+    assert planner_output_max_scroll(wrapped, 10u64, 1u64) == 1u32
 }
 
 test "planner echoes are identified for crimson rendering" {
