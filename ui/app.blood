@@ -345,6 +345,7 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
                 width: .Fill,
                 height: .Hug,
                 border_color: theme.blood,
+                border: .Single,
             }) { v => draw_workspace_prompt(mut s, mut v) }
         }
     }
