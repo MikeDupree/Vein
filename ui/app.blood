@@ -817,7 +817,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         }
         return .None
     }
-    if tui.matches_chord(tui.chord('y', 0), ev) {
+    if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
         let Some(proposal) = s.pending_proposal.take() else { return .None }
         let Some(project) = selected_project(s) else { return .None }
         let task = Task.from_proposal(s.tasks.len() + 1u64, project.id, proposal, "created")
@@ -825,7 +825,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         s.agent_status = "Task created — worker pending"
         return .Redraw
     }
-    if tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
+    if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
         s.pending_proposal = .None
         s.agent_status = "Task proposal rejected"
         return .Redraw
@@ -1559,6 +1559,11 @@ test "agent composer submits prompt text to the native worker" {
     let native_sink = native_commands.sink()
     let launch_commands = std.sync.Channel.new<LaunchCommand>(1u64)
     let launch_sink = launch_commands.sink()
+    state.agent_prompt.clear()
+    let y_key = terminal.Event.Key { code: 'y', mods: 0, kind: terminal.KEY_PRESS, key: 'y', us_key: .None }
+    assert on_key(mut state, y_key, command_sink, setup_sink, native_sink, launch_sink) == .Redraw
+    assert state.agent_prompt.text() == "y"
+    state.agent_prompt.set_text(move "show me the project status")
     let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_ENTER, us_key: .None }
     let action = on_key(mut state, enter, command_sink, setup_sink, native_sink, launch_sink)
     assert action == .Redraw
