@@ -92,7 +92,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agents: AgentAvailability.none(),
         pending_tool: .None,
         review_active: false,
-        review_surface: ReviewSurface.new(160u64, 240u64),
+        review_surface: ReviewSurface.new(1024u64, 240u64),
         review_status: "Not loaded",
         settings_dirty: false,
         dirty: false,
@@ -252,10 +252,10 @@ fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.text("${project.working_dir} — ${s.review_status}", foreground: th.quiet.foreground)
             v.divider(foreground: th.border)
             for row in 0..s.review_surface.rows() {
-                v.rich(width: .Fill, height: .fixed(1), wrap: false) { v =>
-                    for col in 0..s.review_surface.screen.cols() {
-                        let glyph = s.review_surface.grapheme(row, col)
-                        v.span(if glyph.is_empty() { " " } else { glyph }, review_style(s.review_surface, row, col))
+                let line = s.review_surface.row_text(row)
+                if !line.is_empty() {
+                    v.rich(width: .Fill, height: .fixed(1), wrap: false) { v =>
+                        v.span(line, review_style(s.review_surface, row, 0u64))
                     }
                 }
             }
@@ -738,7 +738,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agents,
         pending_tool: .None,
             review_active: false,
-            review_surface: ReviewSurface.new(160u64, 240u64),
+            review_surface: ReviewSurface.new(1024u64, 240u64),
             review_status: "Not loaded",
         settings_dirty: false,
         dirty: false,
@@ -888,6 +888,26 @@ test "headless overview renders project details" {
     assert harness.contains("Git: lazygit")
     assert harness.contains("SAVED CONTEXT")
     assert harness.contains("completed")
+}
+
+test "headless review mode renders captured diff output" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectOverview { project_id: 1 },
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.review_active = true
+    let _ = update(mut state, .ReviewLoaded { text: "\u{1b}[31m- removed\u{1b}[0m\n\u{1b}[32m+ added\u{1b}[0m" })
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw(mut state, mut v) })
+    assert harness.contains("CODE CHANGES")
+    assert harness.contains("removed")
+    assert harness.contains("added")
 }
 
 test "Enter starts and focuses the agent session, Esc returns to Vein" {
