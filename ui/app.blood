@@ -18,6 +18,7 @@ enum UiMsg {
     AgentError { text: str },
     AgentStatus { text: str },
     AgentSession { project_id: u64, provider: str, session_id: str },
+    Pulse,
     AgentReady,
     ToolExited { tool: Tool, status: str },
     ToolError { tool: Tool, text: str },
@@ -50,6 +51,7 @@ struct UiState {
     agent_focused: bool,
     agent_started: bool,
     agent_session_active: bool,
+    pulse: bool,
     agent_status: str,
     agent_prompt: tui.TextInputState,
     agent_responses: Vec<str>,
@@ -91,6 +93,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_focused: false,
         agent_started: false,
         agent_session_active: false,
+        pulse: false,
         agent_status: "Not started",
         agent_prompt: tui.TextInputState.single_line(),
         agent_responses: Vec.new(),
@@ -118,7 +121,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
 fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Project selector")
+        vein_bar(mut v, "status", icon_vein(), "Project selector", s.pulse)
         tui.kit.panel(mut v, "projects", "PROJECTS", width: .Fill, height: .Fill) { v =>
             if s.app.registry_len() == 0 {
                 v.text("No projects registered.", foreground: th.quiet.foreground)
@@ -141,7 +144,7 @@ fn draw_selector(s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(2)) { v =>
-        vein_bar(mut v, "status", "${icon_vein()} STARTUP", "Agent readiness")
+        vein_bar(mut v, "status", "${icon_vein()} STARTUP", "Agent readiness", s.pulse)
         tui.kit.panel(mut v, "setup", "SETUP CHECK", width: .Fill, height: .Fill) { v =>
             v.text("Welcome to Vein", foreground: th.title.foreground, bold: true)
             v.text("Checking for supported AI agents on your PATH.", foreground: th.text.foreground)
@@ -170,7 +173,7 @@ fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Register project")
+        vein_bar(mut v, "status", icon_vein(), "Register project", s.pulse)
         tui.kit.panel(mut v, "register", "REGISTER PROJECT", width: .Fill, height: .Fill) { v =>
             v.text("Working directory", foreground: th.title.foreground, bold: true)
             tui.text_input(mut v, "path", mut s.path_input, "/absolute/path")
@@ -242,7 +245,7 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Project overview")
+        vein_bar(mut v, "status", icon_vein(), "Project overview", s.pulse)
         tui.kit.panel(mut v, "overview", "PROJECT OVERVIEW", width: .Fill, height: .Fill) { v => draw_overview_body(mut s, mut v) }
     }
 }
@@ -275,12 +278,12 @@ fn vein_panel<Msg>(mut v: tui.View<Msg>, key: str, title: str, layout: tui.Box, 
     }
 }
 
-fn vein_bar<Msg>(mut v: tui.View<Msg>, key: str, left: str, right: str) {
+fn vein_bar<Msg>(mut v: tui.View<Msg>, key: str, left: str, right: str, pulse: bool) {
     let theme = vein_theme()
     v.keyed(key) { v =>
         v.col(width: .Fill, height: .Hug, background: theme.surface, padding: .x(1)) { v =>
             v.row(width: .Fill, height: .Hug) { v =>
-                v.text(left, foreground: theme.selection, bold: true)
+                v.text(left, foreground: if pulse { theme.selection } else { theme.blood }, bold: true)
                 v.text("", width: .Fill)
                 v.text(right, foreground: theme.muted)
             }
@@ -378,7 +381,7 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     v.col(width: .Fill, height: .Fill, background: theme.background, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
+        vein_bar(mut v, "status", icon_vein(), if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" }, s.pulse)
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             match s.app.state() {
@@ -390,14 +393,14 @@ fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
                 .SessionSummary { .. } => draw_summary(mut s, mut v),
             }
         }
-        vein_bar(mut v, "actions", "J/K projects   Enter planner   G changes   T terminal", if s.agent_status.is_empty() { "${icon_idle()} Ready" } else { "${icon_active()} ${s.agent_status}" })
+        vein_bar(mut v, "actions", "J/K projects   Enter planner   G changes   T terminal", if s.agent_status.is_empty() { "${icon_idle()} Ready" } else { "${icon_active()} ${s.agent_status}" }, s.pulse)
     }
 }
 
 fn draw_summary(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Session summary")
+        vein_bar(mut v, "status", icon_vein(), "Session summary", s.pulse)
         tui.kit.panel(mut v, "summary", "SESSION SUMMARY", width: .Fill, height: .Fill) { v =>
             v.text("What did you accomplish in this session?", foreground: th.title.foreground, bold: true)
             tui.text_input(mut v, "summary-input", mut s.summary_input, "Describe completed work...")
@@ -459,7 +462,7 @@ fn review_focus_scroll(surface: ReviewSurface) -> u64 {
 fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Choose code changes")
+        vein_bar(mut v, "status", icon_vein(), "Choose code changes", s.pulse)
         tui.kit.panel(mut v, "review-picker", "REVIEW CHANGES", width: .Fill, height: .Fill) { v =>
             let Some(project) = selected_project(s) else {
                 v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
@@ -491,7 +494,7 @@ fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Code review")
+        vein_bar(mut v, "status", icon_vein(), "Code review", s.pulse)
         tui.kit.panel(mut v, "review", "CODE CHANGES", width: .Fill, height: .Fill) { v =>
             let Some(project) = selected_project(s) else {
                 v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
@@ -634,6 +637,10 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         }
         .AgentStatus { text } => {
             s.agent_status = text.clone()
+            .Redraw
+        }
+        .Pulse => {
+            s.pulse = !s.pulse
             .Redraw
         }
         .AgentSession { project_id, provider, session_id } => {
@@ -1004,6 +1011,8 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
     let launch_event_commands = launch_command_sink.share()
     let launch_output_sink = inbox.sink()
     let waker = wake.waker()
+    let pulse_stop = std.sync.Atomic.new(false)
+    let pulse_sink = inbox.sink()
     let status = 1i32
     scope {
         let worker: std.tasks.Task<(), std.tasks.NoError> = fork {
@@ -1018,12 +1027,26 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
         let launch_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
             launch_worker(launch_commands, launch_output_sink, waker, home)
         }
+        let pulse_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+            loop {
+                if std.sync.Atomic.load(pulse_stop, .Relaxed) { break }
+                let _ = try { std.tasks.sleep(std.time.Duration { ns: 450_000_000i64 })? } catch {
+                    std.tasks.Cancelled {} => break
+                }
+                if std.sync.Atomic.load(pulse_stop, .Relaxed) { break }
+                let _ = pulse_sink.try_send(.Pulse)
+                let _ = waker.wake()
+            }
+        }
         status = tui.run(
             mut rt, mut state, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
             { mut s, move msg => update(mut s, msg) },
             { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, agent_event_commands, launch_event_commands) },
         )
+        std.sync.Atomic.store(pulse_stop, true, .Relaxed)
+        std.tasks.Task.join_ok<()> (move pulse_task)
+        std.sync.Sink.release(move pulse_sink)
         std.sync.Sink.release(move event_commands)
         let _ = command_sink.try_send(.Stop)
         std.sync.Sink.release(move command_sink)
@@ -1068,6 +1091,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agent_focused: false,
         agent_started: false,
         agent_session_active: false,
+        pulse: false,
         agent_status: "Not started",
         agent_prompt: tui.TextInputState.single_line(),
         agent_responses: Vec.new(),
@@ -1118,6 +1142,22 @@ test "selector starts on the first project" {
     }
     let state = test_ui_state(move app)
     assert state.selected == 0
+}
+
+test "Vein pulse toggles the emblem phase" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    assert !state.pulse
+    let _ = update(mut state, .Pulse)
+    assert state.pulse
+    let _ = update(mut state, .Pulse)
+    assert !state.pulse
 }
 
 test "headless selector renders a registered project" {
