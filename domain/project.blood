@@ -31,14 +31,14 @@ pub fn Project.display_line(project: Project) -> str {
 @derive(Eq, Show) pub struct ProjectStatus {
     branch: str,
     worktree: WorktreeState,
-    untracked_count: u64,
+    change_count: u64,
 }
 
 pub fn ProjectStatus.unknown() -> ProjectStatus {
     ProjectStatus {
         branch: "unknown",
         worktree: .Unknown,
-        untracked_count: 0,
+        change_count: 0,
     }
 }
 

@@ -338,12 +338,8 @@ fn git_status_icon(status: WorktreeState) -> str {
     }
 }
 
-fn git_status_label(status: WorktreeState) -> str {
-    match status {
-        .Clean => "clean",
-        .Dirty => "changes",
-        .Unknown => "unknown",
-    }
+fn git_status_count(status: WorktreeState, changes: u64) -> str {
+    if status == .Unknown { "?" } else { "${changes}" }
 }
 
 fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
@@ -448,7 +444,7 @@ fn draw_workspace_header(mut s: UiState, mut v: tui.View<UiMsg>) {
         }
         v.col(width: .Hug, height: .Hug) { v =>
             v.text("${icon_context()} ${s.tasks.len()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
-            v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_label(s.project_status.worktree)}${if s.project_status.untracked_count > 0u64 { " (${s.project_status.untracked_count} untracked)" } else { "" }}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
+            v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_count(s.project_status.worktree, s.project_status.change_count)}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
         }
     }
 }
@@ -1402,13 +1398,13 @@ test "selected workspace pane owns the pulse accent" {
     assert workspace_pane_border(theme, .Prompt, .Results, true) == theme.border
 }
 
-test "workspace overview exposes compact activity and git labels" {
+test "workspace overview exposes compact activity and git counts" {
     assert overview_activity_label(false, false, false) == "idle"
     assert overview_activity_label(true, false, false) == "planning"
     assert overview_activity_label(false, true, false) == "working"
-    assert git_status_label(.Clean) == "clean"
-    assert git_status_label(.Dirty) == "changes"
-    assert git_status_label(.Unknown) == "unknown"
+    assert git_status_count(.Clean, 0u64) == "0"
+    assert git_status_count(.Dirty, 4u64) == "4"
+    assert git_status_count(.Unknown, 0u64) == "?"
 }
 
 test "startup setup screen blocks the workspace without an agent" {
