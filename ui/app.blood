@@ -277,6 +277,21 @@ fn review_scroll_max(surface: ReviewSurface, viewport: u64) -> u64 {
     if total > viewport { total - viewport } else { 0u64 }
 }
 
+fn review_first_change_row(surface: ReviewSurface) -> u64 {
+    for row in 0..surface.rows() {
+        let line = surface.visible_row_text(row)
+        if (line.starts_with("+") && !line.starts_with("+++")) || (line.starts_with("-") && !line.starts_with("---")) {
+            return row
+        }
+    }
+    0u64
+}
+
+fn review_focus_scroll(surface: ReviewSurface) -> u64 {
+    let first = review_first_change_row(surface)
+    if first > 3u64 { first - 3u64 } else { 0u64 }
+}
+
 fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
@@ -465,8 +480,8 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .ReviewLoaded { text } => {
             s.review_surface.clear()
             s.review_surface.feed_str(text)
-            s.review_scroll = 0
-            s.review_status = "Loaded inline diff"
+            s.review_scroll = review_focus_scroll(s.review_surface)
+            s.review_status = "Focused on first change"
             .Redraw
         }
         .ReviewCommits { commits } => {
@@ -1041,6 +1056,13 @@ test "review mode calculates a bounded scroll range" {
     assert review_content_rows(surface) == 4u64
     assert review_scroll_max(surface, 2u64) == 2u64
     assert review_scroll_max(surface, 8u64) == 0u64
+}
+
+test "review mode focuses the first change with context" {
+    let surface = ReviewSurface.new(12u64, 80u64)
+    surface.feed_str("diff --git a/demo b/demo\n--- a/demo\n+++ b/demo\n@@ -1,3 +1,3 @@\n context\n context\n- old\n+ new")
+    assert review_first_change_row(surface) == 6u64
+    assert review_focus_scroll(surface) == 3u64
 }
 
 test "Enter starts and focuses the agent session, Esc returns to Vein" {
