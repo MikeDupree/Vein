@@ -1,0 +1,23 @@
+namespace blood_workbench
+
+// Standard Unicode icons keep Vein recognizable without requiring a terminal font.
+fn icon_vein() -> str { "❖" }
+fn icon_project() -> str { "◇" }
+fn icon_agent() -> str { "✦" }
+fn icon_session() -> str { "◷" }
+fn icon_context() -> str { "≡" }
+fn icon_terminal() -> str { "›" }
+fn icon_git() -> str { "⑂" }
+fn icon_active() -> str { "◆" }
+fn icon_idle() -> str { "○" }
+fn icon_pending() -> str { "…" }
+fn icon_success() -> str { "✓" }
+fn icon_warning() -> str { "△" }
+fn icon_error() -> str { "×" }
+
+test "Vein icons use standard Unicode rather than private-use glyphs" {
+    assert icon_vein() == "❖"
+    assert icon_project() == "◇"
+    assert icon_agent() == "✦"
+    assert icon_success() == "✓"
+}
