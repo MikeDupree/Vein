@@ -251,8 +251,8 @@ fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
     if line.is_empty() { return }
     let color_col = 0u64
     for col in 0..line.len() {
-        let glyph = surface.grapheme(row, col)
-        if !glyph.is_empty() && glyph != " " {
+        let byte = line.byte(col)
+        if col >= 5u64 && byte != 32u8 && byte != 9u8 {
             color_col = col
             break
         }

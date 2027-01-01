@@ -78,6 +78,13 @@ test "review surface starts each output line at the left edge" {
     assert surface.visible_row_text(2u64) == "third line"
 }
 
+test "review surface exposes colored cells alongside row text" {
+    let surface = ReviewSurface.new(2u64, 40u64)
+    surface.feed_str("\u{1b}[31m- removed\u{1b}[0m")
+    assert surface.visible_row_text(0u64) == "- removed"
+    assert surface.style(0u64, 0u64).fg() == surface.style(0u64, 2u64).fg()
+}
+
 pub fn AgentTerminal.new(rows: u64, cols: u64) -> AgentTerminal {
     AgentTerminal { screen: vt.Terminal.new(rows, cols) }
 }
