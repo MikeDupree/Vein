@@ -224,7 +224,9 @@ fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
     if s.agent_started || s.agent_focused {
         tui.kit.panel(mut v, "agent", "PLANNER", width: .Fill, height: .Fill) { v =>
             v.scroll("agent-response", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { v =>
-                for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
+                for response in s.agent_responses {
+                    v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { vein_theme().blood } else { th.text.foreground })
+                }
             }
             tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions { width: .Fill, height: .fixed(3) })
             v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent session paused — Enter resumes focus" }}", foreground: th.quiet.foreground, dim: true)
@@ -349,8 +351,14 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
     let max_scroll = if total_rows > 12u64 { total_rows - 12u64 } else { 0u64 }
     let follow_scroll = std.u64.to_u32(max_scroll)
     v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: if s.agent_output_follow { follow_scroll } else { s.agent_output_scroll }, scrollbar: true }) { v =>
-        for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
+        for response in s.agent_responses {
+            v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { theme.blood } else { theme.text })
+        }
     }
+}
+
+fn planner_response_is_prompt(response: str) -> bool {
+    response.starts_with("> ")
 }
 
 fn planner_output_rows(responses: Vec<str>, width: u64) -> u64 {
@@ -1522,6 +1530,11 @@ test "planner output row estimate accounts for explicit lines" {
     let responses = Vec.new<str>()
     responses.push("first line\nsecond line")
     assert planner_output_rows(responses, 64u64) == 2u64
+}
+
+test "planner echoes are identified for crimson rendering" {
+    assert planner_response_is_prompt("> explain the current task")
+    assert !planner_response_is_prompt("Here is the planner response")
 }
 
 test "agent composer submits prompt text to the native worker" {
