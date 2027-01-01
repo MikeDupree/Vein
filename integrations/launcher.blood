@@ -4,6 +4,7 @@ namespace blood_workbench
 enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
     GitStatus { working_dir: str },
+    LoadContext { project_dir: str },
     SessionFinish { project_dir: str, summary: str },
     Stop,
 }
@@ -71,6 +72,15 @@ fn launch_worker(
                     }
                 }
                 let _ = output.try_send(.GitStatus { status: parse_git_status(result.stdout), diagnostic: "" })
+                let _ = waker.wake()
+            }
+            .LoadContext { project_dir } => {
+                let result = try { load_session_context_or_empty(project_dir)? } catch {
+                    std.sys.IoError { .. } => "",
+                    std.NotFound { .. } => "",
+                    std.Malformed { .. } => "",
+                }
+                let _ = output.try_send(.ContextLoaded { text: result })
                 let _ = waker.wake()
             }
             .SessionFinish { project_dir, summary } => {
