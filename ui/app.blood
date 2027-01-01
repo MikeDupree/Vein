@@ -42,7 +42,6 @@ enum UiMode {
 @derive(Copy, Eq, Show)
 enum WorkspacePane {
     Sidebar,
-    Overview,
     Results,
     Prompt,
 }
@@ -317,18 +316,6 @@ fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
-fn draw_workspace_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let theme = vein_theme()
-    let Some(project) = selected_project(s) else {
-        v.text("No project selected.", foreground: theme.muted)
-        return
-    }
-    v.text("${icon_project()} ${project.name}", foreground: theme.text, bold: true)
-    v.text(project.working_dir, foreground: theme.muted)
-    v.text("${icon_context()} ${s.tasks.len()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
-    v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_label(s.project_status.worktree)}${if s.project_status.untracked_count > 0u64 { " (${s.project_status.untracked_count} untracked)" } else { "" }}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
-}
-
 fn overview_activity_icon(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {
     if agent_streaming { icon_active() }
     else if reviewing { icon_context() }
@@ -448,11 +435,30 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
+fn draw_workspace_header(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    let Some(project) = selected_project(s) else {
+        v.text("No project selected.", foreground: theme.muted)
+        return
+    }
+    v.row(width: .Fill, height: .Hug) { v =>
+        v.col(width: .Fill, height: .Hug) { v =>
+            v.text("${icon_project()} ${project.name}", foreground: theme.text, bold: true)
+            v.text(project.working_dir, foreground: theme.muted)
+        }
+        v.col(width: .Hug, height: .Hug) { v =>
+            v.text("${icon_context()} ${s.tasks.len()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
+            v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_label(s.project_status.worktree)}${if s.project_status.untracked_count > 0u64 { " (${s.project_status.untracked_count} untracked)" } else { "" }}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
+        }
+    }
+}
+
 fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    vein_panel(mut v, "workspace-main", "${icon_vein()} WORKSPACE", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: theme.border }) { v =>
+    tui.kit.panel(mut v, "workspace-main", "", width: .Fill, height: .Fill, border: .Single, border_color: theme.border) { v =>
+        draw_workspace_header(mut s, mut v)
+        v.divider(foreground: theme.border)
         v.col(width: .Fill, height: .Fill) { v =>
-            vein_panel(mut v, "workspace-overview", "${icon_project()} OVERVIEW", tui.Box { width: .Fill, height: .Hug, border: .Single, border_color: workspace_pane_border(theme, .Overview, s.workspace_pane, s.pulse) }) { v => draw_workspace_overview(mut s, mut v) }
             vein_panel(mut v, "workspace-results", "${icon_agent()} RESULTS", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, s.pulse) }) { v => draw_workspace_results(mut s, mut v) }
             vein_panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
@@ -893,14 +899,14 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         if tui.matches_chord(tui.chord('h', 0), ev) {
             s.workspace_pane = match s.workspace_pane {
                 .Sidebar => .Sidebar,
-                .Overview | .Results | .Prompt => .Sidebar,
+                .Results | .Prompt => .Sidebar,
             }
             return .Redraw
         }
         if tui.matches_chord(tui.chord('l', 0), ev) {
             s.workspace_pane = match s.workspace_pane {
-                .Sidebar => .Overview,
-                .Overview | .Results | .Prompt => s.workspace_pane,
+                .Sidebar => .Results,
+                .Results | .Prompt => s.workspace_pane,
             }
             return .Redraw
         }
@@ -915,15 +921,13 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
             }
         } else if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
             s.workspace_pane = match s.workspace_pane {
-                .Overview => .Overview,
-                .Results => .Overview,
+                .Results => .Results,
                 .Prompt => .Results,
                 .Sidebar => .Sidebar,
             }
             return .Redraw
         } else if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
             s.workspace_pane = match s.workspace_pane {
-                .Overview => .Results,
                 .Results => .Prompt,
                 .Prompt => .Prompt,
                 .Sidebar => .Sidebar,
@@ -1380,10 +1384,12 @@ test "workspace shell renders a compact project rail and panes" {
     assert harness.contains("PROJECTS")
     assert !harness.contains("TASKS")
     assert !harness.contains("Current work")
-    assert harness.contains("WORKSPACE")
-    assert harness.contains("OVERVIEW")
+    assert harness.contains("demo")
+    assert !harness.contains("OVERVIEW")
     assert harness.contains("RESULTS")
     assert harness.contains("❯")
+    assert harness.contains("0 tasks")
+    assert harness.contains("unknown")
     assert !harness.contains("Enter  focus planner")
     assert harness.contains("H/L or Tab panes")
     assert harness.contains("demo")
@@ -1393,7 +1399,7 @@ test "selected workspace pane owns the pulse accent" {
     let theme = vein_theme()
     assert workspace_pane_border(theme, .Results, .Results, false) == theme.blood
     assert workspace_pane_border(theme, .Results, .Results, true) == theme.selection
-    assert workspace_pane_border(theme, .Overview, .Results, true) == theme.border
+    assert workspace_pane_border(theme, .Prompt, .Results, true) == theme.border
 }
 
 test "workspace overview exposes compact activity and git labels" {
@@ -1607,9 +1613,6 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     let _ = on_key(mut state, h_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Sidebar
     let _ = on_key(mut state, l_key, command_sink, setup_sink, native_sink, launch_sink)
-    assert state.workspace_pane == .Overview
-    let j_key = terminal.Event.Key { code: 'j', mods: 0, kind: terminal.KEY_PRESS, key: 'j', us_key: .None }
-    let _ = on_key(mut state, j_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Results
     let _ = on_key(mut state, enter, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_mode == .Focused
