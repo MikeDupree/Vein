@@ -20,6 +20,8 @@ enum UiMsg {
     ToolExited { tool: Tool, status: str },
     ToolError { tool: Tool, text: str },
     GitStatus { status: ProjectStatus, diagnostic: str },
+    SessionSaved,
+    SessionError { text: str },
     Quit,
 }
 
@@ -45,6 +47,7 @@ struct UiState {
     agent_responses: Vec<str>,
     project_status: ProjectStatus,
     git_diagnostic: str,
+    summary_input: tui.TextInputState,
     agents: AgentAvailability,
     settings_dirty: bool,
     dirty: bool,
@@ -71,6 +74,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_responses: Vec.new(),
         project_status: ProjectStatus.unknown(),
         git_diagnostic: "",
+        summary_input: tui.TextInputState.single_line(),
         agents: AgentAvailability.none(),
         settings_dirty: false,
         dirty: false,
@@ -183,7 +187,20 @@ fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
                 v.text("Tool status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
             }
             v.text("", height: .Fill)
-            v.text("Enter  focus agent    E  editor    G  Git    T  terminal    Esc  back", foreground: th.quiet.foreground, dim: true)
+            v.text("Enter  focus agent    E  editor    G  Git    T  terminal    F  finish    Esc  back", foreground: th.quiet.foreground, dim: true)
+        }
+    }
+}
+
+fn draw_summary(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
+        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Session summary")
+        tui.kit.panel(mut v, "summary", "SESSION SUMMARY", width: .Fill, height: .Fill) { v =>
+            v.text("What did you accomplish in this session?", foreground: th.title.foreground, bold: true)
+            tui.text_input(mut v, "summary-input", mut s.summary_input, "Describe completed work...")
+            v.text("Enter  save summary    Esc  return without saving", foreground: th.quiet.foreground, dim: true)
+            v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -195,7 +212,7 @@ fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
             .ProjectSelector => draw_selector(s, mut v),
             .ProjectOverview { .. } => draw_overview(mut s, mut v),
             .Launching { .. } => draw_overview(mut s, mut v),
-            .SessionSummary { .. } => draw_overview(mut s, mut v),
+            .SessionSummary { .. } => draw_summary(mut s, mut v),
         },
         .Registering => draw_register(mut s, mut v),
     }
@@ -303,6 +320,15 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.git_diagnostic = diagnostic.clone()
             .Redraw
         }
+        .SessionSaved => {
+            s.agent_status = "Session saved"
+            s.app = s.app.dispatch(.SaveSession)
+            .Redraw
+        }
+        .SessionError { text } => {
+            s.agent_status = "Session error: ${text}"
+            .Redraw
+        }
         .Quit => .Quit,
     }
 }
@@ -355,6 +381,25 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
                 .Redraw
             }
             .Cancel => { s.agent_focused = false; .Redraw }
+            .None => .None,
+        }
+    }
+    if s.app.state() is .SessionSummary {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return update(mut s, .Back)
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            let Some(project) = selected_project(s) else { return .None }
+            let summary = s.summary_input.text()
+            let _ = launch_commands.try_send(.SessionFinish { project_dir: project.working_dir, summary })
+            s.agent_status = "Saving session"
+            return .Redraw
+        }
+        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
+        return match s.summary_input.handle_key(tui.KeyEvent { code, mods, kind }) {
+            .Changed => .Redraw,
+            .Submit => .Redraw,
+            .Cancel => update(mut s, .Back),
             .None => .None,
         }
     }
@@ -415,6 +460,11 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord('q', 0), ev) {
         return .Quit
+    }
+    if overview && tui.matches_chord(tui.chord('f', 0), ev) {
+        s.summary_input.clear()
+        s.app = s.app.dispatch(.EndSession)
+        return .Redraw
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
         return if overview { update(mut s, .Back) } else { .Quit }
@@ -512,6 +562,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             agent_responses: Vec.new(),
             project_status: ProjectStatus.unknown(),
             git_diagnostic: "",
+            summary_input: tui.TextInputState.single_line(),
             agents,
             settings_dirty: false,
             dirty: false,

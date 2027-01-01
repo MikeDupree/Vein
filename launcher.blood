@@ -4,6 +4,7 @@ namespace blood_workbench
 enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
     GitStatus { working_dir: str },
+    SessionFinish { project_dir: str, summary: str },
     Stop,
 }
 
@@ -28,7 +29,7 @@ fn launch_worker(
     commands: std.sync.Channel<LaunchCommand>,
     output: std.sync.Sink<UiMsg>,
     waker: terminal.Waker,
-) needs { std.sys.Process, terminal.TermWakeSys } {
+) needs { std.sys.Process, std.sys.Fs, terminal.TermWakeSys } {
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
@@ -70,6 +71,40 @@ fn launch_worker(
                     }
                 }
                 let _ = output.try_send(.GitStatus { status: parse_git_status(result.stdout), diagnostic: "" })
+                let _ = waker.wake()
+            }
+            .SessionFinish { project_dir, summary } => {
+                let context = SessionContext {
+                    purpose: "Vein project session",
+                    status: "completed",
+                    completed_work: summary.clone(),
+                    active_task: "",
+                    decisions: "",
+                    known_problems: "",
+                    next_actions: "",
+                    timestamp: "session-finished",
+                }
+                let result = try {
+                    save_session_context(project_dir.clone(), context)?
+                    append_session_event(project_dir, SessionEvent { kind: "session.finished", summary, timestamp: "session-finished" })?
+                } catch {
+                    std.sys.IoError { .. } => {
+                        let _ = output.try_send(.SessionError { text: "Could not save session context" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                    std.NotFound { .. } => {
+                        let _ = output.try_send(.SessionError { text: "Could not save session context" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                    std.Malformed { .. } => {
+                        let _ = output.try_send(.SessionError { text: "Existing session log is malformed" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                }
+                let _ = output.try_send(.SessionSaved)
                 let _ = waker.wake()
             }
             .Stop => return,
