@@ -26,6 +26,17 @@ fn parse_git_status(text: str) -> ProjectStatus {
     ProjectStatus { branch, worktree: if dirty { .Dirty } else { .Clean }, untracked_count }
 }
 
+fn run_interactive_tool(program: str, args: Vec<str>, working_dir: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let argv = Vec.new<std.bytes.Bytes>()
+    argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(program)))
+    for arg in args {
+        argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg)))
+    }
+    let command = std.sys.RawCommand.new(move argv)
+    command.in_dir(working_dir)
+    let _ = std.sys.run_raw_inherit(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false })?
+}
+
 fn launch_worker(
     commands: std.sync.Channel<LaunchCommand>,
     output: std.sync.Sink<UiMsg>,
@@ -35,6 +46,18 @@ fn launch_worker(
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
             .Run { tool, program, args, working_dir } => {
+                if tool == .Editor || tool == .GitReview || tool == .Terminal {
+                    let result = try { run_interactive_tool(program, args, working_dir)? } catch {
+                        std.sys.IoError { .. } => {
+                            let _ = output.try_send(.ToolError { tool, text: "Could not start interactive tool" })
+                            let _ = waker.wake()
+                            continue
+                        }
+                    }
+                    let _ = output.try_send(.ToolExited { tool, status: "interactive tool exited" })
+                    let _ = waker.wake()
+                    continue
+                }
                 let command = std.sys.command(program)
                 command.cwd = working_dir
                 for arg in args { command.args.push(arg.clone()) }
