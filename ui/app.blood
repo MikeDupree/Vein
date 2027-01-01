@@ -255,15 +255,11 @@ fn workspace_task_status(s: UiState) -> str {
 
 fn task_status_label(status: TaskStatus) -> str {
     match status {
-        .Ready => "ready",
-        .Queued => "queued",
-        .Running => "running",
-        .AwaitingApproval => "awaiting approval",
-        .AwaitingInput => "awaiting input",
-        .ReviewRequired => "review required",
-        .Completed => "completed",
-        .Failed => "failed",
-        .Canceled => "canceled",
+        .New => "new",
+        .Assigned => "assigned",
+        .Pending => "pending — needs your input",
+        .Complete => "complete",
+        .Error => "error",
     }
 }
 
@@ -698,9 +694,9 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     if tui.matches_chord(tui.chord('y', 0), ev) {
         let Some(proposal) = s.pending_proposal.take() else { return .None }
         let Some(project) = selected_project(s) else { return .None }
-        let task = Task.from_proposal(s.tasks.len() + 1u64, project.id, proposal, "created").queue()
+        let task = Task.from_proposal(s.tasks.len() + 1u64, project.id, proposal, "created")
         s.tasks.push(task)
-        s.agent_status = "Task queued — worker pending"
+        s.agent_status = "Task created — worker pending"
         return .Redraw
     }
     if tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {

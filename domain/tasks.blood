@@ -1,15 +1,11 @@
 namespace blood_workbench
 
 @derive(Eq, Show, std.Json) pub enum TaskStatus {
-    Ready,
-    Queued,
-    Running,
-    AwaitingApproval,
-    AwaitingInput,
-    ReviewRequired,
-    Completed,
-    Failed,
-    Canceled,
+    New,
+    Assigned,
+    Pending,
+    Complete,
+    Error,
 }
 
 @derive(Eq, Show, std.Json) pub struct TaskProposal {
@@ -29,6 +25,7 @@ namespace blood_workbench
     worker_thread_id: str,
     summary: str,
     error: str,
+    pending_question: str,
     changed_files: Vec<str>,
     verification: Vec<str>,
     created_at: str,
@@ -66,11 +63,12 @@ pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move
         project_id,
         title: proposal.title.clone(),
         goal: proposal.goal.clone(),
-        status: .Ready,
+        status: .New,
         planner_thread_id: "",
         worker_thread_id: "",
         summary: "",
         error: "",
+        pending_question: "",
         changed_files: Vec.new(),
         verification: proposal.verification.clone(),
         created_at: timestamp,
@@ -79,38 +77,34 @@ pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move
     }
 }
 
-pub fn Task.queue(move task: Task) -> Task {
-    task.status = .Queued
-    task
-}
-
-pub fn Task.start(move task: Task, move timestamp: str) -> Task {
-    task.status = .Running
+pub fn Task.assign(move task: Task, move timestamp: str) -> Task {
+    task.status = .Assigned
     task.started_at = timestamp
     task
 }
 
-pub fn Task.request_review(move task: Task, move summary: str, move files: Vec<str>) -> Task {
-    task.status = .ReviewRequired
+pub fn Task.pending(move task: Task, move question: str) -> Task {
+    task.status = .Pending
+    task.pending_question = question
+    task
+}
+
+pub fn Task.complete(move task: Task, move timestamp: str, move summary: str, move files: Vec<str>) -> Task {
+    task.status = .Complete
+    task.completed_at = timestamp
     task.summary = summary
     task.changed_files = files
     task
 }
 
-pub fn Task.complete(move task: Task, move timestamp: str) -> Task {
-    task.status = .Completed
-    task.completed_at = timestamp
-    task
-}
-
 pub fn Task.fail(move task: Task, move message: str) -> Task {
-    task.status = .Failed
+    task.status = .Error
     task.error = message
     task
 }
 
 pub fn TaskDocument.new() -> TaskDocument {
-    TaskDocument { schema_version: 1u64, tasks: Vec.new(), next_id: 1u64 }
+    TaskDocument { schema_version: 2u64, tasks: Vec.new(), next_id: 1u64 }
 }
 
 pub fn encode_tasks(document: TaskDocument) -> str {
@@ -148,23 +142,25 @@ test "planner marker extracts a valid task proposal from streamed text" {
     }
 }
 
-test "task lifecycle moves from proposal to review" {
+test "task lifecycle follows the documented planner and worker states" {
     let proposal = TaskProposal { title: "Implement feature", goal: "Make the requested change", instructions: Vec.new(), verification: Vec.new() }
     let task = Task.from_proposal(1u64, 7u64, proposal, "created")
-    assert task.status == .Ready
-    let task = task.queue()
-    let task = task.start("started")
-    assert task.status == .Running
+    assert task.status == .New
+    let task = task.assign("assigned")
+    assert task.status == .Assigned
+    let task = task.pending("Which API should I use?")
+    assert task.status == .Pending
+    assert task.pending_question == "Which API should I use?"
     let files = Vec.new<str>()
     files.push("ui/app.blood")
-    let task = task.request_review("Implementation complete", files)
-    assert task.status == .ReviewRequired
+    let task = task.complete("completed", "Implementation complete", files)
+    assert task.status == .Complete
     assert task.changed_files.len() == 1u64
 }
 
 test "task document round trips with a schema version" {
     let document = TaskDocument.new()
     let restored = decode_tasks(encode_tasks(document))?
-    assert restored.schema_version == 1u64
+    assert restored.schema_version == 2u64
     assert restored.next_id == 1u64
 }
