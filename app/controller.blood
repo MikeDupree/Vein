@@ -25,12 +25,13 @@ pub fn AppController.start() -> AppController needs { std.sys.Env, std.sys.Fs } 
 }
 
 fn project_suggestions(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "." }
+    project_suggestions_with_home(root, home)?
+}
+
+fn project_suggestions_with_home(root: str, home: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let suggestions = Vec.new()
     if root.is_empty() { return suggestions }
-    let home = match std.sys.Env.var("HOME") {
-        .Some(value) => value,
-        .None => ".",
-    }
     let expanded_root = if root.starts_with("~/") {
         let suffix = root[2..].clone()
         std.path.join(home, suffix)
