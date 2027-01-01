@@ -327,7 +327,6 @@ fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
             foreground: theme.selection,
             border_color: theme.blood,
             placeholder_color: theme.muted,
-            background: theme.surface,
             bold: true,
         })
         v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent paused — Enter resumes focus" }}", foreground: theme.muted, dim: true)
@@ -342,10 +341,9 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.col(width: .Fill, height: .Fill) { v =>
             tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug) { v => draw_workspace_overview(mut s, mut v) }
             tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill) { v => draw_workspace_results(mut s, mut v) }
-            tui.kit.panel(mut v, "workspace-prompt", "PROMPT", tui.Box {
+            tui.kit.panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
-                background: theme.surface,
                 border_color: theme.blood,
             }) { v => draw_workspace_prompt(mut s, mut v) }
         }
@@ -1129,7 +1127,7 @@ test "workspace shell renders project rail and current task" {
     assert harness.contains("WORKSPACE")
     assert harness.contains("OVERVIEW")
     assert harness.contains("RESULTS")
-    assert harness.contains("PROMPT")
+    assert harness.contains("Enter  focus planner")
     assert harness.contains("actions") || harness.contains("J/K projects")
     assert harness.contains("demo")
 }
