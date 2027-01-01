@@ -189,43 +189,93 @@ fn draw_register(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
+fn draw_overview_body(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    let Some(project) = selected_project(s) else {
+        v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
+        return
+    }
+    v.text(project.name, foreground: th.title.foreground, bold: true)
+    v.text(project.working_dir, foreground: th.text.foreground)
+    v.divider(foreground: th.border)
+    v.text("Editor: ${project.editor_command}")
+    v.text("Git: ${project.git_command} — ${s.project_status.branch} ${if s.project_status.worktree == .Clean { "clean" } else if s.project_status.worktree == .Dirty { "modified" } else { "unknown" }}")
+    if !s.git_diagnostic.is_empty() { v.text("Git status: ${s.git_diagnostic}", foreground: th.quiet.foreground, dim: true) }
+    v.text("Agent: ${if project.agent_command.is_empty() { "not configured" } else { project.agent_command }}")
+    if !s.session_context.is_empty() {
+        tui.kit.panel(mut v, "context", "SAVED CONTEXT", width: .Fill, height: .Hug) { v =>
+            for line in std.text.lines(s.session_context) { v.text(line) }
+        }
+    }
+    if s.agent_started || s.agent_focused {
+        tui.kit.panel(mut v, "agent", "CODEX AGENT", width: .Fill, height: .Fill) { v =>
+            for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
+            v.text("", height: .Fill)
+            tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask Codex to do something...")
+            v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent session paused — Enter resumes focus" }}", foreground: th.quiet.foreground, dim: true)
+            v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
+        }
+    }
+    if s.agent_status != "Not started" && !s.agent_focused { v.text("Tool status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true) }
+    v.text("", height: .Fill)
+    v.text("Enter  focus agent    E  editor    G  Git    T  terminal    F  finish", foreground: th.quiet.foreground, dim: true)
+}
+
 fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
         tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Project overview")
-        tui.kit.panel(mut v, "overview", "PROJECT OVERVIEW", width: .Fill, height: .Fill) { v =>
-            let Some(project) = selected_project(s) else {
-                v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
-                return
-            }
-            v.text(project.name, foreground: th.title.foreground, bold: true)
-            v.text(project.working_dir, foreground: th.text.foreground)
-            v.divider(foreground: th.border)
-            v.text("Editor: ${project.editor_command}")
-            v.text("Git: ${project.git_command} — ${s.project_status.branch} ${if s.project_status.worktree == .Clean { "clean" } else if s.project_status.worktree == .Dirty { "modified" } else { "unknown" }}")
-            if !s.git_diagnostic.is_empty() { v.text("Git status: ${s.git_diagnostic}", foreground: th.quiet.foreground, dim: true) }
-            v.text("Agent: ${if project.agent_command.is_empty() { "not configured" } else { project.agent_command }}")
-            if !s.session_context.is_empty() {
-                tui.kit.panel(mut v, "context", "SAVED CONTEXT", width: .Fill, height: .Hug) { v =>
-                    for line in std.text.lines(s.session_context) { v.text(line) }
+        tui.kit.panel(mut v, "overview", "PROJECT OVERVIEW", width: .Fill, height: .Fill) { v => draw_overview_body(mut s, mut v) }
+    }
+}
+
+fn workspace_task_status(s: UiState) -> str {
+    if s.agent_focused || s.agent_streaming { "running" }
+    else if s.review_active { "reviewing" }
+    else if s.agent_started { "paused" }
+    else { "ready" }
+}
+
+fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(32), height: .Fill) { v =>
+        if s.app.registry_len() == 0 {
+            v.text("No projects registered.", foreground: th.quiet.foreground)
+            v.text("A  add project", foreground: th.quiet.foreground, dim: true)
+        } else {
+            for index in 0..s.app.registry_len() {
+                let Some(project) = s.app.registry.get(index) else { continue }
+                let marker = if index == s.selected { "> " } else { "  " }
+                v.text("${marker}${project.name}", foreground: if index == s.selected { th.accent.foreground } else { th.text.foreground }, bold: index == s.selected)
+                if index == s.selected {
+                    v.text("  TASKS", foreground: th.quiet.foreground, dim: true)
+                    v.text("  > Current work", foreground: th.title.foreground)
+                    v.text("    ${workspace_task_status(s)}", foreground: th.quiet.foreground, dim: true)
                 }
             }
-            if s.agent_started || s.agent_focused {
-                tui.kit.panel(mut v, "agent", "CODEX AGENT", width: .Fill, height: .Fill) { v =>
-                    for response in s.agent_responses {
-                        v.text(response, width: .Fill, wrap: true)
+        }
+        v.text("", height: .Fill)
+        v.text("J / K  project    Enter  open", foreground: th.quiet.foreground, dim: true)
+        v.text("A  add    R  remove", foreground: th.quiet.foreground, dim: true)
+    }
+}
+
+fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
+        tui.kit.status_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
+        v.row(width: .Fill, height: .Fill) { v =>
+            draw_workspace_sidebar(mut s, mut v)
+            tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
+                match s.app.state() {
+                    .ProjectSelector => {
+                        v.text("Select a project or task to begin.", foreground: th.title.foreground, bold: true)
+                        v.text("The selected project will open here.", foreground: th.quiet.foreground)
                     }
-                    v.text("", height: .Fill)
-                    tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask Codex to do something...")
-                    v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent session paused — Enter resumes focus" }}", foreground: th.quiet.foreground, dim: true)
-                    v.text("Status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
+                    .ProjectOverview { .. } | .Launching { .. } => draw_overview_body(mut s, mut v),
+                    .SessionSummary { .. } => draw_summary(mut s, mut v),
                 }
             }
-            if s.agent_status != "Not started" && !s.agent_focused {
-                v.text("Tool status: ${s.agent_status}", foreground: th.quiet.foreground, dim: true)
-            }
-            v.text("", height: .Fill)
-            v.text("Enter  focus agent    E  editor    G  Git    T  terminal    F  finish    Esc  back", foreground: th.quiet.foreground, dim: true)
         }
     }
 }
@@ -356,9 +406,9 @@ fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
     match s.mode {
         .Setup => draw_setup(s, mut v),
         .Selector => match s.app.state() {
-            .ProjectSelector => draw_selector(s, mut v),
-            .ProjectOverview { .. } => draw_overview(mut s, mut v),
-            .Launching { .. } => draw_overview(mut s, mut v),
+            .ProjectSelector => draw_workspace(mut s, mut v),
+            .ProjectOverview { .. } => draw_workspace(mut s, mut v),
+            .Launching { .. } => draw_workspace(mut s, mut v),
             .SessionSummary { .. } => draw_summary(mut s, mut v),
         },
         .Registering => draw_register(mut s, mut v),
@@ -929,6 +979,26 @@ test "headless selector renders a registered project" {
     assert harness.contains("PROJECTS")
     assert harness.contains("demo — /tmp/demo")
     assert harness.contains("J / K")
+}
+
+test "workspace shell renders project rail and current task" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectOverview { project_id: 1 },
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_workspace(mut state, mut v) })
+    assert harness.contains("PROJECTS")
+    assert harness.contains("TASKS")
+    assert harness.contains("Current work")
+    assert harness.contains("WORKSPACE")
+    assert harness.contains("demo")
 }
 
 test "startup setup screen blocks the workspace without an agent" {
