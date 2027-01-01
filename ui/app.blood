@@ -128,9 +128,12 @@ fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
                 v.text("Enter  continue    R  rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
             } else {
                 v.text("No supported agent was found.", foreground: th.title.foreground, bold: true)
-                v.text("Install Codex or Claude, then press R to rescan.", foreground: th.text.foreground)
+                v.text("Vein uses your locally installed agent CLI and never stores credentials.", foreground: th.text.foreground)
+                v.text("1. Install Codex or Claude using the provider's official instructions.", foreground: th.text.foreground)
+                v.text("2. Run the CLI once in a terminal and complete its normal sign-in flow.", foreground: th.text.foreground)
+                v.text("3. Return here and press R to verify and rescan your PATH.", foreground: th.text.foreground)
                 v.text("Vein cannot continue to the project workspace until an agent is available.", foreground: th.quiet.foreground, dim: true)
-                v.text("R  rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
+                v.text("R  verify/rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
             }
         }
     }
@@ -719,6 +722,10 @@ test "startup setup screen blocks the workspace without an agent" {
     let _bytes = harness.draw({ mut v => draw_setup(state, mut v) })
     assert harness.contains("SETUP CHECK")
     assert harness.contains("No supported agent was found")
+    assert harness.contains("never stores credentials")
+    assert harness.contains("official instructions")
+    assert harness.contains("normal sign-in flow")
+    assert harness.contains("verify and rescan")
     assert harness.contains("cannot continue")
 }
 
