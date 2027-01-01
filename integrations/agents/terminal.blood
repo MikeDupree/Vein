@@ -22,7 +22,8 @@ pub fn ReviewSurface.clear(mut surface: ReviewSurface) {
 }
 
 pub fn ReviewSurface.feed_str(mut surface: ReviewSurface, text: str) {
-    surface.screen.feed_str(text)
+    let normalized = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    surface.screen.feed_str(normalized)
 }
 
 pub fn ReviewSurface.rows(surface: ReviewSurface) -> u64 {
@@ -67,6 +68,14 @@ test "review surface exposes only visible row content" {
     let surface = ReviewSurface.new(2u64, 20u64)
     surface.feed_str("  indented text")
     assert surface.visible_row_text(0u64) == "  indented text"
+}
+
+test "review surface starts each output line at the left edge" {
+    let surface = ReviewSurface.new(3u64, 40u64)
+    surface.feed_str("first line\nsecond line\nthird line")
+    assert surface.visible_row_text(0u64) == "first line"
+    assert surface.visible_row_text(1u64) == "second line"
+    assert surface.visible_row_text(2u64) == "third line"
 }
 
 pub fn AgentTerminal.new(rows: u64, cols: u64) -> AgentTerminal {
