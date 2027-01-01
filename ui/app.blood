@@ -323,10 +323,40 @@ fn draw_workspace_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.text("No project selected.", foreground: theme.muted)
         return
     }
-    v.text(project.name, foreground: theme.text, bold: true)
+    v.text("${icon_project()} ${project.name}", foreground: theme.text, bold: true)
     v.text(project.working_dir, foreground: theme.muted)
-    v.text("Git: ${s.project_status.branch} — ${if s.project_status.worktree == .Clean { "clean" } else if s.project_status.worktree == .Dirty { "modified" } else { "unknown" }}", foreground: theme.text)
-    v.text("Tasks: ${s.tasks.len()}    Agent: ${if s.agent_session_active { "active" } else { "idle" }}", foreground: theme.text)
+    v.text("${icon_context()} ${s.tasks.len()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
+    v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_label(s.project_status.worktree)}${if s.project_status.untracked_count > 0u64 { " (${s.project_status.untracked_count} untracked)" } else { "" }}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
+}
+
+fn overview_activity_icon(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {
+    if agent_streaming { icon_active() }
+    else if reviewing { icon_context() }
+    else if agent_focused { icon_agent() }
+    else { icon_idle() }
+}
+
+fn overview_activity_label(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {
+    if agent_streaming { "working" }
+    else if reviewing { "reviewing" }
+    else if agent_focused { "planning" }
+    else { "idle" }
+}
+
+fn git_status_icon(status: WorktreeState) -> str {
+    match status {
+        .Clean => icon_success(),
+        .Dirty => icon_warning(),
+        .Unknown => icon_error(),
+    }
+}
+
+fn git_status_label(status: WorktreeState) -> str {
+    match status {
+        .Clean => "clean",
+        .Dirty => "changes",
+        .Unknown => "unknown",
+    }
 }
 
 fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
@@ -1321,6 +1351,15 @@ test "selected workspace pane owns the pulse accent" {
     assert workspace_pane_border(theme, .Results, .Results, false) == theme.blood
     assert workspace_pane_border(theme, .Results, .Results, true) == theme.selection
     assert workspace_pane_border(theme, .Overview, .Results, true) == theme.border
+}
+
+test "workspace overview exposes compact activity and git labels" {
+    assert overview_activity_label(false, false, false) == "idle"
+    assert overview_activity_label(true, false, false) == "planning"
+    assert overview_activity_label(false, true, false) == "working"
+    assert git_status_label(.Clean) == "clean"
+    assert git_status_label(.Dirty) == "changes"
+    assert git_status_label(.Unknown) == "unknown"
 }
 
 test "startup setup screen blocks the workspace without an agent" {
