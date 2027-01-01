@@ -20,6 +20,7 @@ enum UiMsg {
     AgentReady,
     ToolExited { tool: Tool, status: str },
     ToolError { tool: Tool, text: str },
+    ReviewCommits { commits: Vec<ReviewCommit> },
     ReviewLoaded { text: str },
     ReviewError { text: str },
     GitStatus { status: ProjectStatus, diagnostic: str },
@@ -58,6 +59,9 @@ struct UiState {
     agents: AgentAvailability,
     pending_tool: Option<LaunchCommand>,
     review_active: bool,
+    review_picker: bool,
+    review_commits: Vec<ReviewCommit>,
+    review_selected: u64,
     review_surface: ReviewSurface,
     review_status: str,
     settings_dirty: bool,
@@ -92,6 +96,9 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agents: AgentAvailability.none(),
         pending_tool: .None,
         review_active: false,
+        review_picker: false,
+        review_commits: Vec.new(),
+        review_selected: 0,
         review_surface: ReviewSurface.new(1024u64, 240u64),
         review_status: "Not loaded",
         settings_dirty: false,
@@ -239,7 +246,39 @@ fn review_style(surface: ReviewSurface, row: u64, col: u64) -> tui.Style {
     tui.Style { foreground: vt.Color.to_packed(style.fg()), background: vt.Color.to_packed(style.bg()), attributes: 0 }
 }
 
+fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let th = v.theme()
+    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
+        tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Choose code changes")
+        tui.kit.panel(mut v, "review-picker", "REVIEW CHANGES", width: .Fill, height: .Fill) { v =>
+            let Some(project) = selected_project(s) else {
+                v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
+                return
+            }
+            v.text(project.name, foreground: th.title.foreground, bold: true)
+            v.text(project.working_dir, foreground: th.quiet.foreground)
+            v.divider(foreground: th.border)
+            let working_marker = if s.review_selected == 0 { "> " } else { "  " }
+            v.text("${working_marker}Uncommitted changes", foreground: if s.review_selected == 0 { th.title.foreground } else { th.text.foreground }, bold: s.review_selected == 0)
+            for index in 0..s.review_commits.len() {
+                let Some(commit) = s.review_commits.get_cloned(index) else { continue }
+                let selection = index + 1
+                let marker = if s.review_selected == selection { "> " } else { "  " }
+                let hash = if commit.hash.len() > 8u64 { commit.hash[..8].clone() } else { commit.hash.clone() }
+                v.text("${marker}${hash} — ${commit.subject}", foreground: if s.review_selected == selection { th.title.foreground } else { th.text.foreground }, bold: s.review_selected == selection)
+            }
+            v.text("", height: .Fill)
+            v.text("J / K or arrows  move    Enter  review    Esc  back", foreground: th.quiet.foreground, dim: true)
+            v.text("${s.review_status}", foreground: th.quiet.foreground, dim: true)
+        }
+    }
+}
+
 fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
+    if s.review_picker {
+        draw_review_picker(mut s, mut v)
+        return
+    }
     let th = v.theme()
     v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
         tui.kit.status_bar(mut v, "status", "BLOOD WORKBENCH", "Code review")
@@ -399,6 +438,12 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.review_status = "Loaded with syntax colors"
             .Redraw
         }
+        .ReviewCommits { commits } => {
+            s.review_commits = commits.clone()
+            s.review_selected = 0
+            s.review_status = "Choose a change set"
+            .Redraw
+        }
         .ReviewError { text } => {
             s.review_status = "Review error: ${text}"
             .Redraw
@@ -458,7 +503,33 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     if s.review_active {
         if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
             s.review_active = false
+            s.review_picker = false
             return .Redraw
+        }
+        if s.review_picker {
+            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+                if s.review_selected > 0 { s.review_selected -= 1 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+                let max = s.review_commits.len()
+                if s.review_selected < max { s.review_selected += 1 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+                let Some(project) = selected_project(s) else { return .None }
+                let target = if s.review_selected == 0 {
+                    ReviewTarget.WorkingTree
+                } else {
+                    let Some(commit) = s.review_commits.get_cloned(s.review_selected - 1) else { return .None }
+                    ReviewTarget.Commit { hash: commit.hash }
+                }
+                s.review_picker = false
+                s.review_status = "Loading changes"
+                let _ = launch_commands.try_send(.Review { working_dir: project.working_dir, target })
+                return .Redraw
+            }
+            return .None
         }
         return .None
     }
@@ -614,8 +685,10 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         let Some(project) = selected_project(s) else { return .None }
         if tui.matches_chord(tui.chord('g', 0), ev) {
             s.review_active = true
-            s.review_status = "Loading changes"
-            let _ = launch_commands.try_send(.Review { working_dir: project.working_dir })
+            s.review_picker = true
+            s.review_selected = 0
+            s.review_status = "Loading recent commits"
+            let _ = launch_commands.try_send(.ReviewList { working_dir: project.working_dir })
             return .Redraw
         }
         let launch: Option<LaunchCommand> = if tui.matches_chord(tui.chord('e', 0), ev) {
@@ -738,6 +811,9 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agents,
         pending_tool: .None,
             review_active: false,
+            review_picker: false,
+            review_commits: Vec.new(),
+            review_selected: 0,
             review_surface: ReviewSurface.new(1024u64, 240u64),
             review_status: "Not loaded",
         settings_dirty: false,

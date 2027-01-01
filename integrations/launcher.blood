@@ -1,11 +1,24 @@
 namespace blood_workbench
 
 @derive(Eq, Show)
+enum ReviewTarget {
+    WorkingTree,
+    Commit { hash: str },
+}
+
+@derive(Eq, Show)
+struct ReviewCommit {
+    hash: str,
+    subject: str,
+}
+
+@derive(Eq, Show)
 enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
     GitStatus { working_dir: str },
     LoadContext { project_dir: str },
-    Review { working_dir: str },
+    ReviewList { working_dir: str },
+    Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
     Stop,
 }
@@ -25,6 +38,24 @@ fn parse_git_status(text: str) -> ProjectStatus {
         }
     }
     ProjectStatus { branch, worktree: if dirty { .Dirty } else { .Clean }, untracked_count }
+}
+
+fn parse_review_commits(text: str) -> Vec<ReviewCommit> {
+    let commits = Vec.new<ReviewCommit>()
+    for line in std.text.lines(text) {
+        if line.is_empty() { continue }
+        let at = try { line.find("\t")? } catch { std.NotFound { .. } => continue }
+        if at == 0 || at + 1 >= line.len() { continue }
+        commits.push(ReviewCommit { hash: line[..at].clone(), subject: line[at + 1..].clone() })
+    }
+    commits
+}
+
+fn review_diff_command(target: ReviewTarget) -> str {
+    match target {
+        .WorkingTree => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=inline DFT_COLOR=always git -c diff.external=difft diff HEAD; else git diff --color=always HEAD; fi",
+        .Commit { hash } => "if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=inline DFT_COLOR=always git -c diff.external=difft diff ${hash}^ ${hash}; else git diff --color=always ${hash}^ ${hash}; fi",
+    }
 }
 
 fn resolved_working_dir(working_dir: str, home: str) -> str {
@@ -125,11 +156,33 @@ fn launch_worker(
                 let _ = output.try_send(.ContextLoaded { text: result })
                 let _ = waker.wake()
             }
-            .Review { working_dir } => {
+            .ReviewList { working_dir } => {
+                let command = std.sys.command("git")
+                command.cwd = resolved_working_dir(working_dir, home)
+                command.args.push("log")
+                command.args.push("-n")
+                command.args.push("12")
+                command.args.push("--pretty=format:%H%x09%s")
+                let result = try { std.sys.Process.run(command)? } catch {
+                    std.sys.IoError { .. } => {
+                        let _ = output.try_send(.ReviewError { text: "Could not load recent commits" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                    std.sys.Nonzero { .. } => {
+                        let _ = output.try_send(.ReviewError { text: "Not a Git repository" })
+                        let _ = waker.wake()
+                        continue
+                    }
+                }
+                let _ = output.try_send(.ReviewCommits { commits: parse_review_commits(result.stdout) })
+                let _ = waker.wake()
+            }
+            .Review { working_dir, target } => {
                 let command = std.sys.command("/bin/sh")
                 command.cwd = resolved_working_dir(working_dir, home)
                 command.args.push("-lc")
-                command.args.push("if command -v difft >/dev/null 2>&1; then DFT_DISPLAY=inline DFT_COLOR=always git -c diff.external=difft diff HEAD; else git diff --color=always HEAD; fi")
+                command.args.push(review_diff_command(target))
                 let result = try { std.sys.Process.run(command)? } catch {
                     std.sys.IoError { .. } => {
                         let _ = output.try_send(.ReviewError { text: "Could not load code changes" })
@@ -210,4 +263,19 @@ test "git status parser reports branch dirtiness and untracked files" {
     assert status.untracked_count == 1u64
     let clean = parse_git_status("## main\n")
     assert clean.worktree == .Clean
+}
+
+test "review commit parser keeps hashes and subjects" {
+    let commits = parse_review_commits("abc123\tFix the picker\ndef456\tImprove review output\n")
+    assert commits.len() == 2u64
+    let Some(first) = commits.get_cloned(0) else { assert false; return }
+    let Some(second) = commits.get_cloned(1) else { assert false; return }
+    assert first.hash == "abc123"
+    assert first.subject == "Fix the picker"
+    assert second.subject == "Improve review output"
+}
+
+test "review diff command distinguishes working tree and commit targets" {
+    assert review_diff_command(.WorkingTree).contains("diff HEAD")
+    assert review_diff_command(.Commit { hash: "abc123" }).contains("diff abc123^ abc123")
 }
