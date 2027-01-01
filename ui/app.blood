@@ -237,40 +237,40 @@ fn workspace_task_status(s: UiState) -> str {
 }
 
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let th = v.theme()
+    let theme = vein_theme()
     tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(32), height: .Fill) { v =>
         if s.app.registry_len() == 0 {
-            v.text("No projects registered.", foreground: th.quiet.foreground)
-            v.text("A  add project", foreground: th.quiet.foreground, dim: true)
+            v.text("No projects registered.", foreground: theme.muted)
+            v.text("A  add project", foreground: theme.muted, dim: true)
         } else {
             for index in 0..s.app.registry_len() {
                 let Some(project) = s.app.registry.get(index) else { continue }
                 let marker = if index == s.selected { "> " } else { "  " }
-                v.text("${marker}${project.name}", foreground: if index == s.selected { th.accent.foreground } else { th.text.foreground }, bold: index == s.selected)
+                v.text("${marker}${project.name}", foreground: if index == s.selected { theme.selection } else { theme.text }, bold: index == s.selected)
                 if index == s.selected {
-                    v.text("  TASKS", foreground: th.quiet.foreground, dim: true)
-                    v.text("  > Current work", foreground: th.title.foreground)
-                    v.text("    ${workspace_task_status(s)}", foreground: th.quiet.foreground, dim: true)
+                    v.text("  TASKS", foreground: theme.muted, dim: true)
+                    v.text("  > Current work", foreground: theme.text)
+                    v.text("    ${workspace_task_status(s)}", foreground: theme.muted, dim: true)
                 }
             }
         }
         v.text("", height: .Fill)
-        v.text("J / K  project    Enter  open", foreground: th.quiet.foreground, dim: true)
-        v.text("A  add    R  remove", foreground: th.quiet.foreground, dim: true)
+        v.text("J / K  project    Enter  open", foreground: theme.muted, dim: true)
+        v.text("A  add    R  remove", foreground: theme.muted, dim: true)
     }
 }
 
 fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let th = v.theme()
-    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
+    let theme = vein_theme()
+    v.col(width: .Fill, height: .Fill, background: theme.background, padding: .x(1)) { v =>
         tui.kit.status_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
             tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
                 match s.app.state() {
                     .ProjectSelector => {
-                        v.text("Select a project or task to begin.", foreground: th.title.foreground, bold: true)
-                        v.text("The selected project will open here.", foreground: th.quiet.foreground)
+                        v.text("Select a project or task to begin.", foreground: theme.text, bold: true)
+                        v.text("The selected project will open here.", foreground: theme.muted)
                     }
                     .ProjectOverview { .. } | .Launching { .. } => draw_overview_body(mut s, mut v),
                     .SessionSummary { .. } => draw_summary(mut s, mut v),

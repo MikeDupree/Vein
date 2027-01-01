@@ -1,0 +1,45 @@
+namespace blood_workbench
+
+/// Semantic colors owned by Vein rather than inherited from a generic TUI theme.
+/// The roles follow docs/VEIN-DESIGN.md and keep status meaning available in text
+/// and labels as well as color.
+@derive(Copy, Eq, Show)
+struct VeinTheme {
+    background: ui.tokens.PackedColor,
+    surface: ui.tokens.PackedColor,
+    blood: ui.tokens.PackedColor,
+    selection: ui.tokens.PackedColor,
+    text: ui.tokens.PackedColor,
+    muted: ui.tokens.PackedColor,
+    border: ui.tokens.PackedColor,
+    success: ui.tokens.PackedColor,
+    warning: ui.tokens.PackedColor,
+    error: ui.tokens.PackedColor,
+}
+
+fn vein_rgb(r: u8, g: u8, b: u8) -> ui.tokens.PackedColor {
+    vt.Color.to_packed(vt.Color.Rgb { r, g, b })
+}
+
+fn vein_theme() -> VeinTheme {
+    VeinTheme {
+        background: vein_rgb(16u8, 13u8, 16u8),
+        surface: vein_rgb(33u8, 25u8, 31u8),
+        blood: vein_rgb(139u8, 30u8, 45u8),
+        selection: vein_rgb(196u8, 69u8, 85u8),
+        text: vein_rgb(230u8, 222u8, 219u8),
+        muted: vein_rgb(153u8, 143u8, 147u8),
+        border: vein_rgb(79u8, 61u8, 69u8),
+        success: vein_rgb(132u8, 181u8, 126u8),
+        warning: vein_rgb(214u8, 165u8, 91u8),
+        error: vein_rgb(196u8, 69u8, 85u8),
+    }
+}
+
+test "Vein theme exposes documented semantic roles" {
+    let theme = vein_theme()
+    assert theme.background != theme.surface
+    assert theme.blood != theme.selection
+    assert theme.text != theme.muted
+    assert theme.error == theme.selection
+}
