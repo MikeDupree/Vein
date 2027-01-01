@@ -265,7 +265,7 @@ fn task_status_label(status: TaskStatus) -> str {
 
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(32), height: .Fill) { v =>
+    tui.kit.panel(mut v, "workspace-sidebar", "PROJECTS", width: .fixed(28), height: .Fill) { v =>
         if s.app.registry_len() == 0 {
             v.text("No projects registered.", foreground: theme.muted)
             v.text("A  add project", foreground: theme.muted, dim: true)
@@ -294,23 +294,67 @@ fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
+fn draw_workspace_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    let Some(project) = selected_project(s) else {
+        v.text("No project selected.", foreground: theme.muted)
+        return
+    }
+    v.text(project.name, foreground: theme.text, bold: true)
+    v.text(project.working_dir, foreground: theme.muted)
+    v.text("Git: ${s.project_status.branch} — ${if s.project_status.worktree == .Clean { "clean" } else if s.project_status.worktree == .Dirty { "modified" } else { "unknown" }}", foreground: theme.text)
+    v.text("Tasks: ${s.tasks.len()}    Agent: ${if s.agent_session_active { "active" } else { "idle" }}", foreground: theme.text)
+}
+
+fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    if s.agent_responses.len() == 0 {
+        v.text("No planner output yet.", foreground: theme.muted)
+        v.text("Enter  focus planner", foreground: theme.muted, dim: true)
+        return
+    }
+    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { v =>
+        for response in s.agent_responses { v.text(response, width: .Fill, wrap: true) }
+    }
+}
+
+fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    if s.agent_started || s.agent_focused {
+        tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions { width: .Fill })
+        v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent paused — Enter resumes focus" }}", foreground: theme.muted, dim: true)
+    } else {
+        v.text("Enter  focus planner", foreground: theme.text)
+    }
+}
+
+fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
+        v.col(width: .Fill, height: .Fill) { v =>
+            tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug) { v => draw_workspace_overview(mut s, mut v) }
+            tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill) { v => draw_workspace_results(mut s, mut v) }
+            tui.kit.panel(mut v, "workspace-prompt", "PROMPT", width: .Fill, height: .Hug) { v => draw_workspace_prompt(mut s, mut v) }
+        }
+    }
+}
+
 fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     v.col(width: .Fill, height: .Fill, background: theme.background, padding: .x(1)) { v =>
         tui.kit.status_bar(mut v, "status", "VEIN", if s.app.state() is AppState.ProjectSelector { "Workspace" } else { "Project workspace" })
         v.row(width: .Fill, height: .Fill) { v =>
             draw_workspace_sidebar(mut s, mut v)
-            tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
-                match s.app.state() {
-                    .ProjectSelector => {
-                        v.text("Select a project or task to begin.", foreground: theme.text, bold: true)
-                        v.text("The selected project will open here.", foreground: theme.muted)
-                    }
-                    .ProjectOverview { .. } | .Launching { .. } => draw_overview_body(mut s, mut v),
-                    .SessionSummary { .. } => draw_summary(mut s, mut v),
-                }
+            match s.app.state() {
+                .ProjectSelector => tui.kit.panel(mut v, "workspace-main", "WORKSPACE", width: .Fill, height: .Fill) { v =>
+                    v.text("Select a project or task to begin.", foreground: theme.text, bold: true)
+                    v.text("The selected project will open here.", foreground: theme.muted)
+                },
+                .ProjectOverview { .. } | .Launching { .. } => draw_workspace_main(mut s, mut v),
+                .SessionSummary { .. } => draw_summary(mut s, mut v),
             }
         }
+        tui.kit.status_bar(mut v, "actions", "J/K projects   Enter planner   G changes   T terminal", if s.agent_status.is_empty() { "Ready" } else { s.agent_status })
     }
 }
 
@@ -1063,6 +1107,10 @@ test "workspace shell renders project rail and current task" {
     assert harness.contains("TASKS")
     assert harness.contains("Current work")
     assert harness.contains("WORKSPACE")
+    assert harness.contains("OVERVIEW")
+    assert harness.contains("RESULTS")
+    assert harness.contains("PROMPT")
+    assert harness.contains("actions") || harness.contains("J/K projects")
     assert harness.contains("demo")
 }
 
