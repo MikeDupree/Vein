@@ -249,7 +249,7 @@ fn review_style(surface: ReviewSurface, row: u64, col: u64) -> tui.Style {
 fn review_gutter_offset(line: str) -> u64 {
     let first = 0u64
     while first < line.len() && (line.byte(first) == 32u8 || line.byte(first) == 9u8) { first += 1u64 }
-    if first >= 5u64 { 3u64 } else { 0u64 }
+    if first >= 3u64 { 3u64 } else { 0u64 }
 }
 
 fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
@@ -1008,6 +1008,7 @@ test "headless review mode renders captured diff output" {
 test "review rows remove difft change-prefix padding only" {
     assert review_gutter_offset("  77            assert value") == 0u64
     assert review_gutter_offset("     81            test value") == 3u64
+    assert review_gutter_offset("   81            test value") == 3u64
     assert review_gutter_offset("integrations/agents/terminal.blood --- Text") == 0u64
 }
 
