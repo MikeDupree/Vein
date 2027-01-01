@@ -70,6 +70,11 @@ pub fn AppController.remove_project(move controller: AppController, project_id: 
     controller
 }
 
+pub fn AppController.record_planner_session(move controller: AppController, project_id: u64, provider: str, session_id: str) -> AppController {
+    controller.registry = controller.registry.record_planner_session(project_id, provider, session_id)
+    controller
+}
+
 pub fn AppController.register_project_in_memory(move controller: AppController, name: str, working_dir: str) -> AppController {
     controller.registry = controller.registry.register(name, working_dir)
     controller

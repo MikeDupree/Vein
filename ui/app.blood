@@ -17,6 +17,7 @@ enum UiMsg {
     AgentResponse { text: str },
     AgentError { text: str },
     AgentStatus { text: str },
+    AgentSession { project_id: u64, provider: str, session_id: str },
     AgentReady,
     ToolExited { tool: Tool, status: str },
     ToolError { tool: Tool, text: str },
@@ -595,6 +596,13 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_status = text.clone()
             .Redraw
         }
+        .AgentSession { project_id, provider, session_id } => {
+            s.app = s.app.record_planner_session(project_id, provider, session_id)
+            s.dirty = true
+            s.agent_session_active = true
+            s.agent_status = "Planner session connected"
+            .Redraw
+        }
         .AgentReady => {
             s.agent_status = "Ready"
             s.agent_session_active = true
@@ -891,7 +899,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
         if !s.agent_session_active {
             let provider = if project.agent_command == "claude" { AgentProvider.Claude } else { s.agents.preferred_provider() }
             let program = if provider == AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
-            let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir })
+            let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir, project_id: project.id, session_id: project.planner_session_id })
             s.agent_status = if provider == AgentProvider.Claude { "Starting planner (claude)" } else { "Starting planner (codex)" }
         } else {
             s.agent_status = "Resuming planner session"
@@ -1273,12 +1281,16 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     assert action == .Redraw
     assert state.agent_focused
     match native_commands.try_recv() {
-        .Ok(.Start { provider, working_dir, .. }) => {
+        .Ok(.Start { provider, working_dir, session_id, .. }) => {
             assert provider == AgentProvider.Codex
             assert working_dir == "/tmp/demo"
+            assert session_id.is_empty()
         }
         _ => assert false
     }
+    let _ = update(mut state, .AgentSession { project_id: 1u64, provider: "codex", session_id: "thread-123" })
+    let Some(saved_project) = state.app.registry.get(0u64) else { assert false; return }
+    assert saved_project.planner_session_id == "thread-123"
     let _ = update(mut state, .AgentReady)
     state.agent_focused = false
     let _ = on_key(mut state, enter, command_sink, setup_sink, native_sink, launch_sink)

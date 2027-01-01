@@ -5,6 +5,8 @@ namespace blood_workbench
     name: str,
     working_dir: str,
     agent_command: str = "",
+    planner_provider: str = "",
+    planner_session_id: str = "",
     editor_command: str = "nvim",
     git_command: str = "lazygit",
 }
@@ -45,6 +47,8 @@ test "new project uses safe tool defaults" {
     assert project.editor_command == "nvim"
     assert project.git_command == "lazygit"
     assert project.agent_command.is_empty()
+    assert project.planner_provider.is_empty()
+    assert project.planner_session_id.is_empty()
 }
 
 test "project display line includes name and path" {

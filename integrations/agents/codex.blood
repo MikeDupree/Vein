@@ -8,7 +8,7 @@ enum AgentProvider {
 
 @derive(Eq, Show)
 enum AgentServiceCommand {
-    Start { provider: AgentProvider, program: str, working_dir: str },
+    Start { provider: AgentProvider, program: str, working_dir: str, project_id: u64, session_id: str },
     Prompt { text: str },
     Stop,
 }
@@ -32,11 +32,15 @@ fn planner_prompt(text: str) -> str {
     "You are Vein's planning orchestrator. You may inspect the project, but you must not edit files, run mutating commands, or claim work is complete. Help the user clarify goals and break work into tasks. When execution is appropriate, end your response with exactly this marker followed by one JSON object: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Do not emit the marker until the task is well-defined. Wait for Vein to approve the task before any worker executes it.\n\nUser request:\n${text}"
 }
 
-fn app_server_thread_id(line: str) -> Option<str> fails { std.json.Bad } {
+fn planner_bootstrap() -> str {
+    "You are Vein's planning orchestrator for this project. Your role is to understand the user's goals, inspect the project when useful, and propose well-defined tasks for worker agents. Do not edit files, run mutating commands, or claim work is complete. Ask clarifying questions when needed. When execution is appropriate, end with exactly: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Wait for Vein to approve a proposal before any worker executes it. This role applies for the lifetime of this project session."
+}
+
+fn app_server_thread_id(line: str, response_id: i64) -> Option<str> fails { std.json.Bad } {
     let bytes = std.bytes.of_str(line)
     let root = std.json.Cursor.new(bytes.view_of())
     let id = root.i64_or("id", 0)?
-    if id != 2 { return .None }
+    if id != response_id { return .None }
     let Some(result) = root.get_field("result")? else { return .None }
     let Some(thread) = result.get_field("thread")? else { return .None }
     thread.opt_str("id")?
@@ -76,7 +80,7 @@ fn handle_codex_app_line(line: str, output: std.sync.Sink<UiMsg>, waker: termina
     .None
 }
 
-fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+fn run_codex_app_server(program: str, working_dir: str, project_id: u64, saved_session_id: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
     } else {
@@ -99,7 +103,12 @@ fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Chann
     }
     send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"vein\",\"title\":\"Vein\",\"version\":\"0.1.0\"},\"capabilities\":{\"experimentalApi\":true}}}")
     send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
-    send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"thread/start\",\"params\":{\"cwd\":${std.json.encode(resolved_working_dir)},\"ephemeral\":true}}")
+    let creating_session = saved_session_id.is_empty()
+    if creating_session {
+        send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"thread/start\",\"params\":{\"cwd\":${std.json.encode(resolved_working_dir)},\"ephemeral\":false}}")
+    } else {
+        send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"thread/resume\",\"params\":{\"threadId\":${std.json.encode(saved_session_id)}}}")
+    }
     let thread_id = ""
     let pending = ""
     let buffer = std.bytes.Bytes.new()
@@ -122,9 +131,16 @@ fn run_codex_app_server(program: str, working_dir: str, commands: std.sync.Chann
                     let line = std.text.from_utf8_lossy(pending_bytes.view_range(0u64, at))
                     pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
                     let _ = try { handle_codex_app_line(line, output, waker)? } catch { std.json.Bad { .. } => .None }
-                    let next_thread = try { app_server_thread_id(line)? } catch { std.json.Bad { .. } => .None }
+                    let next_thread = try {
+                        if creating_session { app_server_thread_id(line, 2)? } else { app_server_thread_id(line, 4)? }
+                    } catch { std.json.Bad { .. } => .None }
                     let Some(next_thread) = next_thread else { continue }
                     thread_id = next_thread
+                    let _ = output.try_send(.AgentSession { project_id, provider: "codex", session_id: next_thread.clone() })
+                    if creating_session {
+                        let bootstrap = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"turn/start\",\"params\":{\"threadId\":${std.json.encode(thread_id.clone())},\"input\":[{\"type\":\"text\",\"text\":${std.json.encode(planner_bootstrap())}}]}}"
+                        send_codex_json(mut child, bootstrap)
+                    }
                     let _ = output.try_send(.AgentReady)
                     let _ = waker.wake()
                 }
@@ -270,14 +286,12 @@ fn agent_service_worker(
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
-            .Start { provider: next_provider, program: next_program, working_dir: next_dir } => {
+            .Start { provider: next_provider, program: next_program, working_dir: next_dir, project_id, session_id } => {
                 provider = next_provider
                 program = next_program
                 working_dir = next_dir
-                let _ = output.try_send(.AgentReady)
-                let _ = waker.wake()
                 match provider {
-                    .Codex => run_codex_app_server(program.clone(), working_dir.clone(), commands, output, waker, home.clone()),
+                    .Codex => run_codex_app_server(program.clone(), working_dir.clone(), project_id, session_id.clone(), commands, output, waker, home.clone()),
                     .Claude => run_claude_session(program.clone(), working_dir.clone(), commands, output, waker, home.clone()),
                 }
             }
@@ -319,4 +333,16 @@ test "planner prompt establishes a read-only orchestration boundary" {
     assert prompt.contains("must not edit files")
     assert prompt.contains("VEIN_TASK_PROPOSAL")
     assert prompt.contains("Add task persistence")
+}
+
+test "planner bootstrap establishes the persistent project role" {
+    let bootstrap = planner_bootstrap()
+    assert bootstrap.contains("planning orchestrator")
+    assert bootstrap.contains("lifetime of this project session")
+    assert bootstrap.contains("VEIN_TASK_PROPOSAL")
+}
+
+test "app server thread responses expose the requested session" {
+    let id = app_server_thread_id("{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"thread\":{\"id\":\"thread-123\"}}}", 4)?
+    assert id == .Some("thread-123")
 }

@@ -47,6 +47,20 @@ pub fn ProjectRegistry.find_by_id(registry: ProjectRegistry, id: u64) -> Option<
     .None
 }
 
+pub fn ProjectRegistry.record_planner_session(move registry: ProjectRegistry, project_id: u64, provider: str, session_id: str) -> ProjectRegistry {
+    let updated = Vec.new()
+    for project in registry.projects {
+        let next = project.clone()
+        if next.id == project_id {
+            next.planner_provider = provider.clone()
+            next.planner_session_id = session_id.clone()
+        }
+        updated.push(next)
+    }
+    registry.projects = updated
+    registry
+}
+
 test "registry starts empty" {
     let registry = ProjectRegistry.new()
     assert registry.len() == 0

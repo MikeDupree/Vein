@@ -5,6 +5,8 @@ namespace blood_workbench
     name: str,
     working_dir: str,
     agent_command: str = "",
+    planner_provider: str = "",
+    planner_session_id: str = "",
     editor_command: str = "nvim",
     git_command: str = "lazygit",
 }
@@ -23,12 +25,14 @@ fn RegistryDocument.from_registry(registry: ProjectRegistry) -> RegistryDocument
             name: project.name.clone(),
             working_dir: project.working_dir.clone(),
             agent_command: project.agent_command.clone(),
+            planner_provider: project.planner_provider.clone(),
+            planner_session_id: project.planner_session_id.clone(),
             editor_command: project.editor_command.clone(),
             git_command: project.git_command.clone(),
         })
     }
     RegistryDocument {
-        schema_version: 1,
+            schema_version: 2,
         projects: records,
         next_id: registry.next_id,
     }
@@ -42,6 +46,8 @@ fn RegistryDocument.to_registry(document: RegistryDocument) -> ProjectRegistry {
             name: record.name.clone(),
             working_dir: record.working_dir.clone(),
             agent_command: record.agent_command.clone(),
+            planner_provider: record.planner_provider.clone(),
+            planner_session_id: record.planner_session_id.clone(),
             editor_command: record.editor_command.clone(),
             git_command: record.git_command.clone(),
         })
@@ -106,6 +112,16 @@ test "registry round trips through JSON" {
     let restored = decode_registry(contents)?
     assert restored.len() == 1
     assert restored.find_by_id(1).is_some()
+}
+
+test "registry round trips the planner session metadata" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let registry = registry.record_planner_session(1u64, "codex", "thread-123")
+    let restored = decode_registry(encode_registry(registry))?
+    let Some(project) = restored.find_by_id(1u64) else { assert false; return }
+    assert project.planner_provider == "codex"
+    assert project.planner_session_id == "thread-123"
 }
 
 test "registry JSON uses a versioned storage document" {
