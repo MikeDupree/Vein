@@ -322,7 +322,14 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
 fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     if s.agent_started || s.agent_focused {
-        tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions { width: .Fill })
+        tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
+            width: .Fill,
+            foreground: theme.selection,
+            border_color: theme.blood,
+            placeholder_color: theme.muted,
+            background: theme.surface,
+            bold: true,
+        })
         v.text("${if s.agent_focused { "Agent focused — Esc returns to Vein" } else { "Agent paused — Enter resumes focus" }}", foreground: theme.muted, dim: true)
     } else {
         v.text("Enter  focus planner", foreground: theme.text)
@@ -335,7 +342,12 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
         v.col(width: .Fill, height: .Fill) { v =>
             tui.kit.panel(mut v, "workspace-overview", "OVERVIEW", width: .Fill, height: .Hug) { v => draw_workspace_overview(mut s, mut v) }
             tui.kit.panel(mut v, "workspace-results", "RESULTS", width: .Fill, height: .Fill) { v => draw_workspace_results(mut s, mut v) }
-            tui.kit.panel(mut v, "workspace-prompt", "PROMPT", width: .Fill, height: .Hug) { v => draw_workspace_prompt(mut s, mut v) }
+            tui.kit.panel(mut v, "workspace-prompt", "PROMPT", tui.Box {
+                width: .Fill,
+                height: .Hug,
+                background: theme.surface,
+                border_color: theme.blood,
+            }) { v => draw_workspace_prompt(mut s, mut v) }
         }
     }
 }
