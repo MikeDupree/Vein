@@ -455,7 +455,7 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
         draw_workspace_header(mut s, mut v)
         v.divider(foreground: theme.border)
         v.col(width: .Fill, height: .Fill) { v =>
-            vein_panel(mut v, "workspace-results", "${icon_agent()} RESULTS", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, s.pulse) }) { v => draw_workspace_results(mut s, mut v) }
+            vein_panel(mut v, "workspace-results", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, s.pulse) }) { v => draw_workspace_results(mut s, mut v) }
             vein_panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
@@ -1382,7 +1382,7 @@ test "workspace shell renders a compact project rail and panes" {
     assert !harness.contains("Current work")
     assert harness.contains("demo")
     assert !harness.contains("OVERVIEW")
-    assert harness.contains("RESULTS")
+    assert !harness.contains("RESULTS")
     assert harness.contains("❯")
     assert harness.contains("0 tasks")
     assert harness.contains("unknown")
