@@ -8,17 +8,18 @@ All implementation work in Blood Workbench follows this workflow.
 - Work must stay within that issue's stated scope and acceptance criteria.
 - If additional work is discovered, create or update an issue before implementing it.
 
-## Branches and pull requests
+## Pre-v0.0.1 delivery
 
-- Work on a dedicated branch associated with the issue.
-- Do not push implementation commits directly to `main`.
-- Push the branch and open a pull request targeting `main`.
-- The change may enter `main` only after Mike Dupree approves the pull request.
+- Until the project reaches `v0.0.1`, work directly on `main`.
+- Commits may be pushed directly to `main`; pull requests and approval gates are paused during the prototype phase.
+- Every change must still be selected from an existing GitHub issue and stay within that issue's scope.
 - Keep commits focused and use descriptive commit messages.
+
+After `v0.0.1`, this section should be replaced with the normal branch and pull-request workflow.
 
 ## Verification
 
-Before opening or updating a pull request:
+Before committing changes:
 
 - Run `blood check`.
 - Run `blood test`.
@@ -26,10 +27,6 @@ Before opening or updating a pull request:
 - Run `blood lint` and address new warnings where practical.
 - Exercise the affected user flow manually or with headless tests when applicable.
 
-## Exceptions
-
-The only exception is a hotfix explicitly approved by Mike Dupree. The approval must identify the hotfix scope; unrelated work still requires an issue and pull request.
-
 ## Handoff
 
-The pull request description should link the issue, summarize the implementation, record verification results, and identify any follow-up work without silently expanding scope.
+Commit messages should reference the issue where practical, summarize the implementation, record verification results, and identify follow-up work without silently expanding scope.

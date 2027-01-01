@@ -118,4 +118,4 @@ The current work is tracked in GitHub issues:
 
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before making changes. Work is issue-scoped and enters `main` through an approved pull request.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before making changes. Until `v0.0.1`, work is issue-scoped and may be committed directly to `main`; the pull-request workflow resumes after the prototype milestone.
