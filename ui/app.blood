@@ -21,6 +21,7 @@ enum UiMsg {
     ToolExited { tool: Tool, status: str },
     ToolError { tool: Tool, text: str },
     GitStatus { status: ProjectStatus, diagnostic: str },
+    ContextLoaded { text: str },
     SessionSaved,
     SessionError { text: str },
     Quit,
@@ -50,6 +51,7 @@ struct UiState {
     project_status: ProjectStatus,
     git_diagnostic: str,
     summary_input: tui.TextInputState,
+    session_context: str,
     agents: AgentAvailability,
     settings_dirty: bool,
     dirty: bool,
@@ -78,6 +80,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         project_status: ProjectStatus.unknown(),
         git_diagnostic: "",
         summary_input: tui.TextInputState.single_line(),
+        session_context: "",
         agents: AgentAvailability.none(),
         settings_dirty: false,
         dirty: false,
@@ -176,6 +179,11 @@ fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.text("Git: ${project.git_command} — ${s.project_status.branch} ${if s.project_status.worktree == .Clean { "clean" } else if s.project_status.worktree == .Dirty { "modified" } else { "unknown" }}")
             if !s.git_diagnostic.is_empty() { v.text("Git status: ${s.git_diagnostic}", foreground: th.quiet.foreground, dim: true) }
             v.text("Agent: ${if project.agent_command.is_empty() { "not configured" } else { project.agent_command }}")
+            if !s.session_context.is_empty() {
+                tui.kit.panel(mut v, "context", "SAVED CONTEXT", width: .Fill, height: .Hug) { v =>
+                    for line in std.text.lines(s.session_context) { v.text(line) }
+                }
+            }
             if s.agent_started || s.agent_focused {
                 tui.kit.panel(mut v, "agent", "CODEX AGENT", width: .Fill, height: .Fill) { v =>
                     for response in s.agent_responses {
@@ -330,6 +338,10 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .GitStatus { status, diagnostic } => {
             s.project_status = status.clone()
             s.git_diagnostic = diagnostic.clone()
+            .Redraw
+        }
+        .ContextLoaded { text } => {
+            s.session_context = text.clone()
             .Redraw
         }
         .SessionSaved => {
@@ -508,7 +520,8 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && !overview {
         let Some(project) = selected_project(s) else { return .None }
-        let _ = launch_commands.try_send(.GitStatus { working_dir: project.working_dir })
+        let _ = launch_commands.try_send(.GitStatus { working_dir: project.working_dir.clone() })
+        let _ = launch_commands.try_send(.LoadContext { project_dir: project.working_dir })
         return update(mut s, .Open)
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview {
@@ -591,6 +604,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             project_status: ProjectStatus.unknown(),
             git_diagnostic: "",
             summary_input: tui.TextInputState.single_line(),
+            session_context: "",
             agents,
             settings_dirty: false,
             dirty: false,
@@ -763,12 +777,15 @@ test "headless overview renders project details" {
         suggestions: Vec.new(),
     }
     let state = test_ui_state(move app)
+    state.session_context = "## Status\ncompleted"
     let harness = tui.TestApp.new<UiMsg>(100, 32)
     let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
     assert harness.contains("PROJECT OVERVIEW")
     assert harness.contains("/tmp/demo")
     assert harness.contains("Editor: nvim")
     assert harness.contains("Git: lazygit")
+    assert harness.contains("SAVED CONTEXT")
+    assert harness.contains("completed")
 }
 
 test "Enter starts and focuses the agent session, Esc returns to Vein" {
