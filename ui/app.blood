@@ -48,6 +48,7 @@ struct UiState {
     agent_status: str,
     agent_prompt: tui.TextInputState,
     agent_responses: Vec<str>,
+    agent_streaming: bool,
     project_status: ProjectStatus,
     git_diagnostic: str,
     summary_input: tui.TextInputState,
@@ -77,6 +78,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_status: "Not started",
         agent_prompt: tui.TextInputState.single_line(),
         agent_responses: Vec.new(),
+        agent_streaming: false,
         project_status: ProjectStatus.unknown(),
         git_diagnostic: "",
         summary_input: tui.TextInputState.single_line(),
@@ -187,7 +189,7 @@ fn draw_overview(mut s: UiState, mut v: tui.View<UiMsg>) {
             if s.agent_started || s.agent_focused {
                 tui.kit.panel(mut v, "agent", "CODEX AGENT", width: .Fill, height: .Fill) { v =>
                     for response in s.agent_responses {
-                        v.text(response)
+                        v.text(response, width: .Fill, wrap: true)
                     }
                     v.text("", height: .Fill)
                     tui.text_input(mut v, "agent-prompt", mut s.agent_prompt, "Ask Codex to do something...")
@@ -310,12 +312,19 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             .Redraw
         }
         .AgentResponse { text } => {
-            s.agent_responses.push(text.clone())
+            if s.agent_streaming && s.agent_responses.len() > 0 {
+                let last = try { s.agent_responses.pop()? } catch { std.NotFound { .. } => "" }
+                s.agent_responses.push(std.text.concat(last, text))
+            } else {
+                s.agent_responses.push(text.clone())
+            }
+            s.agent_streaming = true
             s.agent_status = "Response received"
             .Redraw
         }
         .AgentError { text } => {
             s.agent_responses.push("Error: ${text}")
+            s.agent_streaming = false
             s.agent_status = "Agent error"
             .Redraw
         }
@@ -400,6 +409,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
                 if prompt.is_empty() { return .None }
                 let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
                 s.agent_responses.push("> ${prompt}")
+                s.agent_streaming = false
                 s.agent_prompt.clear()
                 s.agent_status = "Working"
                 .Redraw
@@ -601,6 +611,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             agent_status: "Not started",
             agent_prompt: tui.TextInputState.single_line(),
             agent_responses: Vec.new(),
+            agent_streaming: false,
             project_status: ProjectStatus.unknown(),
             git_diagnostic: "",
             summary_input: tui.TextInputState.single_line(),
@@ -851,6 +862,28 @@ test "agent output is decoded into the visible Codex pane" {
     let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
     assert harness.contains("hello from codex")
     assert harness.contains("CODEX AGENT")
+}
+
+test "streamed agent deltas render as one wrapped response" {
+    let registry = ProjectRegistry.new()
+    let registry = registry.register("demo", "/tmp/demo")
+    let app = AppController {
+        state: .ProjectOverview { project_id: 1 },
+        registry,
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.agent_started = true
+    let _ = update(mut state, .AgentResponse { text: "How can" })
+    let _ = update(mut state, .AgentResponse { text: " I help?" })
+    assert state.agent_responses.len() == 1u64
+    let Some(response) = state.agent_responses.get_cloned(0u64) else { assert false; return }
+    assert response == "How can I help?"
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_overview(mut state, mut v) })
+    assert harness.contains("How can I help?")
 }
 
 test "agent composer submits prompt text to the native worker" {
