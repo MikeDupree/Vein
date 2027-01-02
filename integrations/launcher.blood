@@ -19,6 +19,7 @@ pub enum LaunchCommand {
     LoadContext { project_dir: str },
     LoadTasks { project_dir: str },
     SaveTasks { project_dir: str, document: TaskDocument },
+    CancelWorker { project_dir: str, task_id: u64, worker_thread_id: str },
     ReviewList { working_dir: str },
     Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
@@ -117,6 +118,16 @@ fn launch_worker(
             }
             .SaveTasks { project_dir, document } => {
                 let _ = try { save_tasks(project_dir, document)? } catch {
+                    std.sys.IoError { .. } => (),
+                    std.NotFound { .. } => (),
+                }
+            }
+            .CancelWorker { project_dir, task_id, worker_thread_id } => {
+                let path = worker_cancel_path(project_dir, task_id, worker_thread_id)
+                let _ = try {
+                    std.sys.Fs.make_dir_all(std.path.parent(path.clone())?)?
+                    std.sys.write_text(path, "cancelled")?
+                } catch {
                     std.sys.IoError { .. } => (),
                     std.NotFound { .. } => (),
                 }

@@ -341,6 +341,10 @@ fn worker_changed_files(working_dir: str) -> Vec<str> needs { std.sys.Process } 
     files
 }
 
+pub fn worker_cancel_path(working_dir: str, task_id: u64, worker_thread_id: str) -> str {
+    std.path.join(working_dir, ".blood-workbench/worker-${task_id}-${worker_thread_id}.cancel")
+}
+
 fn worker_verification(working_dir: str, commands: Vec<str>) -> Vec<str> needs { std.sys.Process } {
     let results = Vec.new<str>()
     for command_text in commands {
@@ -358,7 +362,7 @@ fn worker_verification(working_dir: str, commands: Vec<str>) -> Vec<str> needs {
     results
 }
 
-fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, std.sys.Fs, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
     } else {
@@ -388,6 +392,13 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
     let buffer = std.bytes.Bytes.new()
     let running = true
     while running {
+        let cancelled = try { std.sys.Fs.exists(worker_cancel_path(resolved_working_dir.clone(), task_id, thread_id.clone()))? } catch { std.sys.IoError { .. } => false }
+        if !thread_id.is_empty() && cancelled {
+            let _ = output.try_send(.WorkerError { task_id, text: "Worker cancelled" })
+            let _ = waker.wake()
+            running = false
+            continue
+        }
         let read_result = try { child.read_stdout_within(mut buffer, 20_000_000u64)? } catch { std.sys.IoError { .. } => 0u64 }
         if read_result > 0u64 {
             let chunk = std.text.from_utf8_lossy(buffer.view_of())
@@ -439,7 +450,7 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
     let _ = project_id
 }
 
-fn run_claude_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+fn run_claude_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, std.sys.Fs, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
     } else {
@@ -467,10 +478,18 @@ fn run_claude_worker(task_id: u64, program: str, working_dir: str, project_id: u
     send_codex_json(mut child, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(prompt)}}}")
     let summary = ""
     let started = false
+    let worker_thread_id = ""
     let pending = ""
     let buffer = std.bytes.Bytes.new()
     let running = true
     while running {
+        let cancelled = try { std.sys.Fs.exists(worker_cancel_path(resolved_working_dir.clone(), task_id, worker_thread_id.clone()))? } catch { std.sys.IoError { .. } => false }
+        if started && cancelled {
+            let _ = output.try_send(.WorkerError { task_id, text: "Worker cancelled" })
+            let _ = waker.wake()
+            running = false
+            continue
+        }
         let read_result = try { child.read_stdout_within(mut buffer, 20_000_000u64)? } catch { std.sys.IoError { .. } => 0u64 }
         if read_result > 0u64 {
             let chunk = std.text.from_utf8_lossy(buffer.view_of())
@@ -487,6 +506,7 @@ fn run_claude_worker(task_id: u64, program: str, working_dir: str, project_id: u
                     pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
                     let next_session = try { json_claude_session_id(line)? } catch { std.json.Bad { .. } => .None }
                     if !started && next_session is .Some(next_session) {
+                        worker_thread_id = next_session.clone()
                         let _ = output.try_send(.WorkerStarted { task_id, worker_thread_id: next_session })
                         let _ = waker.wake()
                         started = true

@@ -94,6 +94,7 @@ pub struct UiState {
     pending_proposal: Option<TaskProposal>,
     settings_dirty: bool,
     dirty: bool,
+    tasks_dirty: bool,
 }
 
 pub fn selected_project(s: UiState) -> Option<Project> {

@@ -28,6 +28,7 @@ namespace blood_workbench
     pending_question: str,
     changed_files: Vec<str>,
     verification: Vec<str>,
+    instructions: Vec<str>,
     created_at: str,
     started_at: str,
     completed_at: str,
@@ -71,6 +72,7 @@ pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move
         pending_question: "",
         changed_files: Vec.new(),
         verification: proposal.verification.clone(),
+        instructions: proposal.instructions.clone(),
         created_at: timestamp,
         started_at: "",
         completed_at: "",
@@ -116,6 +118,22 @@ pub fn Task.complete_with_details(move task: Task, move timestamp: str, move sum
 pub fn Task.fail(move task: Task, move message: str) -> Task {
     task.status = .Error
     task.error = message
+    task
+}
+
+pub fn Task.reset_for_retry(move task: Task) -> Task {
+    task.status = .New
+    task.worker_thread_id = ""
+    task.error = ""
+    task.summary = ""
+    task.started_at = ""
+    task.completed_at = ""
+    task
+}
+
+pub fn Task.cancel(move task: Task) -> Task {
+    task.status = .Error
+    task.error = "Cancelled by user"
     task
 }
 

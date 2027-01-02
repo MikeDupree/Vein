@@ -35,6 +35,38 @@ pub fn TaskScheduler.for_project(scheduler: TaskScheduler, project_id: u64) -> V
     tasks
 }
 
+pub fn TaskScheduler.failed_for_project(scheduler: TaskScheduler, project_id: u64) -> Option<Task> {
+    for task in scheduler.tasks {
+        if task.project_id == project_id && task.status == .Error { return .Some(task.clone()) }
+    }
+    .None
+}
+
+pub fn TaskScheduler.running_for_project(scheduler: TaskScheduler, project_id: u64) -> Option<Task> {
+    for task in scheduler.tasks {
+        if task.project_id == project_id && task.status == .Assigned { return .Some(task.clone()) }
+    }
+    .None
+}
+
+pub fn TaskScheduler.retry_task(move scheduler: TaskScheduler, task_id: u64) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        updated.push(if task.id == task_id { task.clone().reset_for_retry() } else { task.clone() })
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+pub fn TaskScheduler.cancel_task(move scheduler: TaskScheduler, task_id: u64) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        updated.push(if task.id == task_id { task.clone().cancel() } else { task.clone() })
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
 pub fn TaskScheduler.queue(move scheduler: TaskScheduler, project_id: u64, proposal: TaskProposal, move timestamp: str) -> TaskScheduler {
     let task = Task.from_proposal(scheduler.next_id, project_id, proposal, timestamp)
     scheduler.tasks.push(task)

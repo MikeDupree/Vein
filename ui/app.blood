@@ -40,6 +40,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         pending_proposal: .None,
         settings_dirty: false,
         dirty: false,
+        tasks_dirty: false,
     }
 }
 
@@ -221,7 +222,7 @@ fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
         }
         v.text("", height: .Fill)
         v.text("H/J/K/L  navigate    Enter  open", foreground: theme.muted, dim: true)
-        v.text("A  add    R  remove", foreground: theme.muted, dim: true)
+        v.text("A  add    R  remove/retry    C  cancel worker", foreground: theme.muted, dim: true)
     }
 }
 
@@ -465,16 +466,19 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         }
         .WorkerStarted { task_id, worker_thread_id } => {
             s.tasks = s.tasks.assign_task(task_id, worker_thread_id, "started")
+            s.tasks_dirty = true
             s.agent_status = "Worker assigned"
             .Redraw
         }
         .WorkerCompleted { task_id, summary, changed_files, verification } => {
             s.tasks = s.tasks.complete_task_with_details(task_id, "completed", summary.clone(), changed_files.clone(), verification.clone())
+            s.tasks_dirty = true
             s.agent_status = "Worker completed task"
             .Redraw
         }
         .WorkerError { task_id, text } => {
             s.tasks = s.tasks.fail_task(task_id, text.clone())
+            s.tasks_dirty = true
             s.agent_status = "Worker error: ${text}"
             .Redraw
         }
@@ -599,7 +603,15 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
         status = tui.run(
             mut rt, mut state, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
-            { mut s, move msg => update(mut s, msg) },
+            { mut s, move msg => {
+                let action = update(mut s, msg)
+                if s.tasks_dirty {
+                    let Some(project) = selected_project(s) else { return action }
+                    let _ = launch_event_commands.try_send(.SaveTasks { project_dir: project.working_dir, document: s.tasks.document() })
+                    s.tasks_dirty = false
+                }
+                action
+            } },
             { mut s, ev, _ => on_key(mut s, ev, event_commands, setup_event_commands, agent_event_commands, launch_event_commands) },
         )
         std.sync.Atomic.store(pulse_stop, true, .Relaxed)
@@ -677,6 +689,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             pending_proposal: .None,
         settings_dirty: false,
         dirty: false,
+        tasks_dirty: false,
     }
     let status = 1i32
     loop {
