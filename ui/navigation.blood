@@ -102,7 +102,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         }
         return .None
     }
-    if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
+    if tui.matches_chord(tui.chord('y', 0), ev) && s.pending_proposal.is_some() {
         let Some(proposal) = s.pending_proposal.take() else { return .None }
         let Some(project) = blood_workbench.selected_project(s) else { return .None }
         let task_id = s.tasks.next_task_id()
@@ -119,7 +119,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         s.agent_status = if s.app.settings.auto_start_workers { "Task queued — starting worker" } else { "Task created — worker pickup disabled" }
         return .Redraw
     }
-    if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
+    if tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
         s.pending_proposal = .None
         s.agent_status = "Task proposal rejected"
         return .Redraw
