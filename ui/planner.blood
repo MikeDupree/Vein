@@ -1,0 +1,94 @@
+namespace blood_workbench
+
+fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    if s.agent_responses.len() == 0 {
+        v.text("No planner output yet.", foreground: theme.muted)
+        v.text(icon_prompt(), foreground: theme.muted, dim: true)
+        return
+    }
+    let columns = std.u16.to_u64(v.width())
+    let rows = std.u16.to_u64(v.height())
+    let content_width = if columns > 38u64 { columns - 38u64 } else { 1u64 }
+    let reserved_rows = planner_results_reserved_rows(planner_prompt_rows(s.agent_prompt.text()), s.agent_output_follow)
+    let viewport = if rows > reserved_rows { rows - reserved_rows } else { 1u64 }
+    let max_scroll = planner_output_max_scroll(s.agent_responses.clone(), content_width, viewport)
+    let manual_scroll = if s.agent_output_scroll < max_scroll { s.agent_output_scroll } else { max_scroll }
+    let follow_scroll = if s.agent_output_follow { max_scroll } else if max_scroll > manual_scroll { max_scroll - manual_scroll } else { 0u32 }
+    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: follow_scroll, scrollbar: true }) { v =>
+        for response in s.agent_responses {
+            v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { theme.blood } else { theme.text })
+        }
+    }
+}
+
+fn vein_pulse_color(theme: VeinTheme, pulse: bool) -> ui.tokens.PackedColor {
+    if pulse { theme.selection } else { theme.blood }
+}
+
+fn workspace_pane_border(theme: VeinTheme, pane: WorkspacePane, selected: WorkspacePane, pulse: bool) -> ui.tokens.PackedColor {
+    if pane == selected { vein_pulse_color(theme, pulse) } else { theme.border }
+}
+
+fn workspace_border_pulse(mode: WorkspaceMode, pulse: bool) -> bool {
+    mode == .Navigate && pulse
+}
+
+fn planner_response_is_prompt(response: str) -> bool {
+    response.starts_with("> ")
+}
+
+fn planner_output_rows(responses: Vec<str>, width: u64) -> u64 {
+    let total = 0u64
+    for response in responses {
+        for line in std.text.lines(response) {
+            let columns = std.text.str_width(line)
+            total += if columns == 0u64 { 1u64 } else { (columns + width - 1u64) / width }
+        }
+    }
+    total
+}
+
+fn planner_output_max_scroll(responses: Vec<str>, width: u64, viewport: u64) -> u32 {
+    let total_rows = planner_output_rows(responses, width)
+    let max_scroll = if total_rows > viewport { total_rows - viewport } else { 0u64 }
+    std.u64.to_u32(max_scroll)
+}
+
+fn planner_prompt_rows(text: str) -> u16 {
+    let rows = 1u64
+    for line in std.text.lines(text) {
+        let columns = std.text.str_width(line)
+        let wrapped = if columns == 0u64 { 1u64 } else { (columns + 63u64) / 64u64 }
+        if wrapped > rows { rows = wrapped }
+    }
+    let bounded = if rows > 3u64 { 3u64 } else { rows }
+    std.u64.to_u16(bounded)
+}
+
+fn planner_results_reserved_rows(prompt_rows: u16, following: bool) -> u64 {
+    22u64 + std.u16.to_u64(prompt_rows) + if following { 0u64 } else { 1u64 }
+}
+
+fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    if s.agent_started || s.agent_focused {
+        let input_rows = planner_prompt_rows(s.agent_prompt.text())
+        v.row(width: .Fill, height: .fixed(input_rows)) { v =>
+            v.text(if s.agent_focused { if s.pulse { icon_prompt() } else { icon_terminal() } } else { icon_prompt() }, width: .fixed(2), height: .fixed(input_rows), foreground: if s.agent_focused { vein_pulse_color(theme, s.pulse) } else { theme.muted }, bold: s.agent_focused)
+            tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
+                width: .Fill,
+                height: .fixed(input_rows),
+                foreground: theme.selection,
+                border_color: theme.blood,
+                placeholder_color: theme.muted,
+                bold: true,
+            })
+        }
+        if !s.agent_output_follow {
+            v.text("Output paused — End returns to bottom", foreground: theme.muted, dim: true)
+        }
+    } else {
+        v.text(icon_prompt(), foreground: if s.pulse { vein_pulse_color(theme, true) } else { theme.muted }, bold: true)
+    }
+}

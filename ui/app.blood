@@ -1,7 +1,7 @@
 namespace blood_workbench
 
 @derive(Eq, Show)
-enum UiMsg {
+pub enum UiMsg {
     Up,
     Down,
     Open,
@@ -36,26 +36,26 @@ enum UiMsg {
 }
 
 @derive(Copy, Eq, Show)
-enum UiMode {
+pub enum UiMode {
     Setup,
     Selector,
     Registering,
 }
 
 @derive(Copy, Eq, Show)
-enum WorkspacePane {
+pub enum WorkspacePane {
     Sidebar,
     Results,
     Prompt,
 }
 
 @derive(Copy, Eq, Show)
-enum WorkspaceMode {
+pub enum WorkspaceMode {
     Navigate,
     Focused,
 }
 
-struct UiState {
+pub struct UiState {
     app: AppController,
     selected: u64,
     mode: UiMode,
@@ -95,7 +95,7 @@ struct UiState {
     dirty: bool,
 }
 
-fn selected_project(s: UiState) -> Option<Project> {
+pub fn selected_project(s: UiState) -> Option<Project> {
     let Some(project) = s.app.registry.get(s.selected) else { return .None }
     .Some(project)
 }
@@ -345,99 +345,6 @@ fn git_status_count(status: WorktreeState, changes: u64) -> str {
     if status == .Unknown { "?" } else { "${changes}" }
 }
 
-fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let theme = vein_theme()
-    if s.agent_responses.len() == 0 {
-        v.text("No planner output yet.", foreground: theme.muted)
-        v.text(icon_prompt(), foreground: theme.muted, dim: true)
-        return
-    }
-    let columns = std.u16.to_u64(v.width())
-    let rows = std.u16.to_u64(v.height())
-    let content_width = if columns > 38u64 { columns - 38u64 } else { 1u64 }
-    let reserved_rows = planner_results_reserved_rows(planner_prompt_rows(s.agent_prompt.text()), s.agent_output_follow)
-    let viewport = if rows > reserved_rows { rows - reserved_rows } else { 1u64 }
-    let max_scroll = planner_output_max_scroll(s.agent_responses.clone(), content_width, viewport)
-    let manual_scroll = if s.agent_output_scroll < max_scroll { s.agent_output_scroll } else { max_scroll }
-    let follow_scroll = if s.agent_output_follow { max_scroll } else if max_scroll > manual_scroll { max_scroll - manual_scroll } else { 0u32 }
-    v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: follow_scroll, scrollbar: true }) { v =>
-        for response in s.agent_responses {
-            v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { theme.blood } else { theme.text })
-        }
-    }
-}
-
-fn vein_pulse_color(theme: VeinTheme, pulse: bool) -> ui.tokens.PackedColor {
-    if pulse { theme.selection } else { theme.blood }
-}
-
-fn workspace_pane_border(theme: VeinTheme, pane: WorkspacePane, selected: WorkspacePane, pulse: bool) -> ui.tokens.PackedColor {
-    if pane == selected { vein_pulse_color(theme, pulse) } else { theme.border }
-}
-
-fn workspace_border_pulse(mode: WorkspaceMode, pulse: bool) -> bool {
-    mode == .Navigate && pulse
-}
-
-fn planner_response_is_prompt(response: str) -> bool {
-    response.starts_with("> ")
-}
-
-fn planner_output_rows(responses: Vec<str>, width: u64) -> u64 {
-    let total = 0u64
-    for response in responses {
-        for line in std.text.lines(response) {
-            let columns = std.text.str_width(line)
-            total += if columns == 0u64 { 1u64 } else { (columns + width - 1u64) / width }
-        }
-    }
-    total
-}
-
-fn planner_output_max_scroll(responses: Vec<str>, width: u64, viewport: u64) -> u32 {
-    let total_rows = planner_output_rows(responses, width)
-    let max_scroll = if total_rows > viewport { total_rows - viewport } else { 0u64 }
-    std.u64.to_u32(max_scroll)
-}
-
-fn planner_prompt_rows(text: str) -> u16 {
-    let rows = 1u64
-    for line in std.text.lines(text) {
-        let columns = std.text.str_width(line)
-        let wrapped = if columns == 0u64 { 1u64 } else { (columns + 63u64) / 64u64 }
-        if wrapped > rows { rows = wrapped }
-    }
-    let bounded = if rows > 3u64 { 3u64 } else { rows }
-    std.u64.to_u16(bounded)
-}
-
-fn planner_results_reserved_rows(prompt_rows: u16, following: bool) -> u64 {
-    22u64 + std.u16.to_u64(prompt_rows) + if following { 0u64 } else { 1u64 }
-}
-
-fn draw_workspace_prompt(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let theme = vein_theme()
-    if s.agent_started || s.agent_focused {
-        let input_rows = planner_prompt_rows(s.agent_prompt.text())
-        v.row(width: .Fill, height: .fixed(input_rows)) { v =>
-            v.text(if s.agent_focused { if s.pulse { icon_prompt() } else { icon_terminal() } } else { icon_prompt() }, width: .fixed(2), height: .fixed(input_rows), foreground: if s.agent_focused { vein_pulse_color(theme, s.pulse) } else { theme.muted }, bold: s.agent_focused)
-            tui.text_input(mut v, "workspace-agent-prompt", mut s.agent_prompt, "Ask the planner what should happen next...", tui.TextInputOptions {
-                width: .Fill,
-                height: .fixed(input_rows),
-                foreground: theme.selection,
-                border_color: theme.blood,
-                placeholder_color: theme.muted,
-                bold: true,
-            })
-        }
-        if !s.agent_output_follow {
-            v.text("Output paused — End returns to bottom", foreground: theme.muted, dim: true)
-        }
-    } else {
-        v.text(icon_prompt(), foreground: if s.pulse { vein_pulse_color(theme, true) } else { theme.muted }, bold: true)
-    }
-}
-
 fn draw_workspace_header(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
     let Some(project) = selected_project(s) else {
@@ -505,111 +412,6 @@ fn draw_summary(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
-fn review_style(surface: ReviewSurface, row: u64, col: u64) -> tui.Style {
-    let style = surface.style(row, col)
-    tui.Style { foreground: vt.Color.to_packed(style.fg()), background: vt.Color.to_packed(style.bg()), attributes: 0 }
-}
-
-fn draw_review_row(surface: ReviewSurface, row: u64, mut v: tui.View<UiMsg>) {
-    let line = surface.visible_row_text(row)
-    if line.is_empty() { return }
-    let color_col = 0u64
-    for col in 0..line.len() {
-        let byte = line.byte(col)
-        if byte != 32u8 && byte != 9u8 {
-            color_col = col
-            break
-        }
-    }
-    v.rich(width: .Fill, height: .fixed(1), wrap: false) { v =>
-        v.span(line, review_style(surface, row, color_col))
-    }
-}
-
-fn review_content_rows(surface: ReviewSurface) -> u64 {
-    let last = 0u64
-    for row in 0..surface.rows() {
-        if !surface.visible_row_text(row).is_empty() { last = row + 1u64 }
-    }
-    last
-}
-
-fn review_scroll_max(surface: ReviewSurface, viewport: u64) -> u64 {
-    let total = review_content_rows(surface)
-    if total > viewport { total - viewport } else { 0u64 }
-}
-
-fn review_first_change_row(surface: ReviewSurface) -> u64 {
-    for row in 0..surface.rows() {
-        let line = surface.visible_row_text(row)
-        if (line.starts_with("+") && !line.starts_with("+++")) || (line.starts_with("-") && !line.starts_with("---")) {
-            return row
-        }
-    }
-    0u64
-}
-
-fn review_focus_scroll(surface: ReviewSurface) -> u64 {
-    let first = review_first_change_row(surface)
-    if first > 3u64 { first - 3u64 } else { 0u64 }
-}
-
-fn draw_review_picker(mut s: UiState, mut v: tui.View<UiMsg>) {
-    let th = v.theme()
-    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Choose code changes", s.pulse)
-        tui.kit.panel(mut v, "review-picker", "REVIEW CHANGES", width: .Fill, height: .Fill) { v =>
-            let Some(project) = selected_project(s) else {
-                v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
-                return
-            }
-            v.text(project.name, foreground: th.title.foreground, bold: true)
-            v.text(project.working_dir, foreground: th.quiet.foreground)
-            v.divider(foreground: th.border)
-            let working_marker = if s.review_selected == 0 { "> " } else { "  " }
-            v.text("${working_marker}Uncommitted changes", foreground: if s.review_selected == 0 { th.title.foreground } else { th.text.foreground }, bold: s.review_selected == 0)
-            for index in 0..s.review_commits.len() {
-                let Some(commit) = s.review_commits.get_cloned(index) else { continue }
-                let selection = index + 1
-                let marker = if s.review_selected == selection { "> " } else { "  " }
-                let hash = if commit.hash.len() > 8u64 { commit.hash[..8].clone() } else { commit.hash.clone() }
-                v.text("${marker}${hash} — ${commit.subject}", foreground: if s.review_selected == selection { th.title.foreground } else { th.text.foreground }, bold: s.review_selected == selection)
-            }
-            v.text("", height: .Fill)
-            v.text("J / K or arrows  move    Enter  review    Esc  back", foreground: th.quiet.foreground, dim: true)
-            v.text("${s.review_status}", foreground: th.quiet.foreground, dim: true)
-        }
-    }
-}
-
-fn draw_review(mut s: UiState, mut v: tui.View<UiMsg>) {
-    if s.review_picker {
-        draw_review_picker(mut s, mut v)
-        return
-    }
-    let th = v.theme()
-    v.col(width: .Fill, height: .Fill, background: th.base, padding: .x(1)) { v =>
-        vein_bar(mut v, "status", icon_vein(), "Code review", s.pulse)
-        tui.kit.panel(mut v, "review", "CODE CHANGES", width: .Fill, height: .Fill) { v =>
-            let Some(project) = selected_project(s) else {
-                v.text("The selected project is no longer available.", foreground: th.quiet.foreground)
-                return
-            }
-            v.text(project.name, foreground: th.title.foreground, bold: true)
-            let total = review_content_rows(s.review_surface)
-            let first = if total == 0u64 { 0u64 } else { s.review_scroll + 1u64 }
-            let last = if s.review_scroll + 24u64 < total { s.review_scroll + 24u64 } else { total }
-            v.text("${project.working_dir} — ${s.review_status} — lines ${first}-${last}/${total}", foreground: th.quiet.foreground)
-            v.divider(foreground: th.border)
-            let end = if s.review_scroll + 24u64 < s.review_surface.rows() { s.review_scroll + 24u64 } else { s.review_surface.rows() }
-            for row in s.review_scroll..end {
-                draw_review_row(s.review_surface, row, mut v)
-            }
-            v.text("J / K or arrows  scroll    U / D  page    Esc  back", foreground: th.quiet.foreground, dim: true)
-        }
-    }
-}
-
 fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
     if s.review_active {
         draw_review(mut s, mut v)
@@ -627,7 +429,7 @@ fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
 }
 
-fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
+pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
     match msg {
         .Up => {
             if s.selected > 0 { s.selected -= 1 }
@@ -818,382 +620,6 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         }
         .Quit => .Quit,
     }
-}
-
-fn send_agent_key(commands: std.sync.Sink<AgentCommand>, ev: terminal.Event) {
-    let terminal.Event.Key { code, kind, .. } = ev else { return }
-    if kind != terminal.KEY_PRESS && kind != terminal.KEY_REPEAT { return }
-    let text = if code == terminal.KEY_ENTER { "\r" }
-        else if code == terminal.KEY_BACKSPACE { "\x7f" }
-        else if code == terminal.KEY_UP { "\u{1b}[A" }
-        else if code == terminal.KEY_DOWN { "\u{1b}[B" }
-        else if code == terminal.KEY_RIGHT { "\u{1b}[C" }
-        else if code == terminal.KEY_LEFT { "\u{1b}[D" }
-        else { std.text.from_scalar(code) }
-    let _ = commands.try_send(.Input { text })
-}
-
-fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentCommand>, setup_commands: std.sync.Sink<SetupCommand>, agent_commands: std.sync.Sink<AgentServiceCommand>, launch_commands: std.sync.Sink<LaunchCommand>) -> tui.Action {
-    if s.mode == .Setup {
-        if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            return .Quit
-        }
-        if tui.matches_chord(tui.chord('r', 0), ev) {
-            let _ = setup_commands.try_send(.Verify)
-            return .None
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.agents.ready() {
-            s.app.settings.agent.command = s.agents.preferred()
-            s.settings_dirty = true
-            s.mode = .Selector
-            return .Redraw
-        }
-        return .None
-    }
-    if s.review_active {
-        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            s.review_active = false
-            s.review_picker = false
-            return .Redraw
-        }
-        if s.review_picker {
-            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-                if s.review_selected > 0 { s.review_selected -= 1 }
-                return .Redraw
-            }
-            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-                let max = s.review_commits.len()
-                if s.review_selected < max { s.review_selected += 1 }
-                return .Redraw
-            }
-            if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
-                let Some(project) = selected_project(s) else { return .None }
-                let target = if s.review_selected == 0 {
-                    ReviewTarget.WorkingTree
-                } else {
-                    let Some(commit) = s.review_commits.get_cloned(s.review_selected - 1) else { return .None }
-                    ReviewTarget.Commit { hash: commit.hash }
-                }
-                s.review_picker = false
-                s.review_status = "Loading changes"
-                let _ = launch_commands.try_send(.Review { working_dir: project.working_dir, target })
-                return .Redraw
-            }
-            return .None
-        }
-        let max_scroll = review_scroll_max(s.review_surface, 24u64)
-        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-            if s.review_scroll > 0 { s.review_scroll -= 1 }
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-            if s.review_scroll < max_scroll { s.review_scroll += 1 }
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('u', 0), ev) {
-            if s.review_scroll > 12u64 { s.review_scroll -= 12u64 } else { s.review_scroll = 0 }
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('d', 0), ev) {
-            s.review_scroll = if s.review_scroll + 12u64 < max_scroll { s.review_scroll + 12u64 } else { max_scroll }
-            return .Redraw
-        }
-        return .None
-    }
-    if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
-        let Some(proposal) = s.pending_proposal.take() else { return .None }
-        let Some(project) = selected_project(s) else { return .None }
-        let task_id = s.tasks.next_task_id()
-        let provider = if project.agent_command == "claude" { AgentProvider.Claude } else { s.agents.preferred_provider() }
-        let program = if provider == AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
-        let title = proposal.title.clone()
-        let goal = proposal.goal.clone()
-        s.tasks = s.tasks.queue(project.id, proposal, "created")
-        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir, project_id: project.id, title, goal })
-        s.agent_status = "Task queued — starting worker"
-        return .Redraw
-    }
-    if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
-        s.pending_proposal = .None
-        s.agent_status = "Task proposal rejected"
-        return .Redraw
-    }
-    if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
-        if tui.matches_chord(tui.chord('h', 0), ev) {
-            s.workspace_pane = match s.workspace_pane {
-                .Sidebar => .Sidebar,
-                .Results | .Prompt => .Sidebar,
-            }
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('l', 0), ev) {
-            s.workspace_pane = match s.workspace_pane {
-                .Sidebar => .Results,
-                .Results | .Prompt => s.workspace_pane,
-            }
-            return .Redraw
-        }
-        if s.workspace_pane == .Sidebar {
-            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-                if s.selected > 0u64 { s.selected -= 1u64 }
-                return .Redraw
-            }
-            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-                if s.selected + 1u64 < s.app.registry_len() { s.selected += 1u64 }
-                return .Redraw
-            }
-        } else if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-            s.workspace_pane = match s.workspace_pane {
-                .Results => .Results,
-                .Prompt => .Results,
-                .Sidebar => .Sidebar,
-            }
-            return .Redraw
-        } else if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-            s.workspace_pane = match s.workspace_pane {
-                .Results => .Prompt,
-                .Prompt => .Prompt,
-                .Sidebar => .Sidebar,
-            }
-            return .Redraw
-        }
-    }
-    if s.agent_focused {
-        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            s.agent_focused = false
-            s.workspace_mode = .Navigate
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_UP, 0), ev) {
-            s.agent_output_follow = false
-            s.agent_output_scroll += 8u32
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_DOWN, 0), ev) {
-            if !s.agent_output_follow {
-                if s.agent_output_scroll > 8u32 { s.agent_output_scroll -= 8u32 } else { s.agent_output_scroll = 0u32 }
-                if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
-            }
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_END, 0), ev) {
-            s.agent_output_follow = true
-            s.agent_output_scroll = 0u32
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
-            let prompt = s.agent_prompt.text()
-            if prompt.is_empty() { return .None }
-            let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
-            s.agent_responses.push("> ${prompt}")
-            s.agent_streaming = false
-            s.agent_output_follow = true
-            s.agent_output_scroll = 0u32
-            s.agent_prompt.clear()
-            s.agent_status = "Working"
-            return .Redraw
-        }
-        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
-        return match s.agent_prompt.handle_key(tui.KeyEvent { code, mods, kind }) {
-            .Changed => .Redraw,
-            .Submit => {
-                let prompt = s.agent_prompt.text()
-                if prompt.is_empty() { return .None }
-                let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
-                s.agent_responses.push("> ${prompt}")
-                s.agent_streaming = false
-                s.agent_prompt.clear()
-                s.agent_status = "Working"
-                .Redraw
-            }
-            .Cancel => { s.agent_focused = false; s.workspace_mode = .Navigate; .Redraw }
-            .None => .None,
-        }
-    }
-    if s.workspace_mode == .Focused && s.workspace_pane == .Results {
-        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            s.workspace_mode = .Navigate
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-            s.agent_output_follow = false
-            s.agent_output_scroll += 1u32
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-            if s.agent_output_scroll > 0u32 { s.agent_output_scroll -= 1u32 }
-            if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
-            return .Redraw
-        }
-    }
-    if s.app.state() is .SessionSummary {
-        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            return update(mut s, .Back)
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
-            let Some(project) = selected_project(s) else { return .None }
-            let summary = s.summary_input.text()
-            let _ = launch_commands.try_send(.SessionFinish { project_dir: project.working_dir, summary })
-            s.agent_status = "Saving session"
-            return .Redraw
-        }
-        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
-        return match s.summary_input.handle_key(tui.KeyEvent { code, mods, kind }) {
-            .Changed => .Redraw,
-            .Submit => .Redraw,
-            .Cancel => update(mut s, .Back),
-            .None => .None,
-        }
-    }
-    if s.mode == .Registering {
-        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-            return update(mut s, .Back)
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
-            if s.picker_active {
-                let suggestions = s.app.suggestions()
-                if suggestions.len() > 0 {
-                    let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
-                    let Some(path) = suggestions.get_cloned(index) else { return .None }
-                    s.path_input.set_text(move path)
-                    s.picker_active = false
-                    return .Redraw
-                }
-            }
-            return update(mut s, .Save)
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
-            return update(mut s, .Complete)
-        }
-        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
-            if s.picker_active {
-                let suggestions = s.app.suggestions()
-                if s.suggestion_index + 1 < suggestions.len() { s.suggestion_index += 1 }
-                return .Redraw
-            }
-        }
-        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
-            if s.picker_active {
-                if s.suggestion_index > 0 { s.suggestion_index -= 1 }
-                return .Redraw
-            }
-        }
-        if tui.matches_chord(tui.chord('n', 0), ev) && s.picker_active {
-            let suggestions = s.app.suggestions()
-            if suggestions.len() == 0 { return .None }
-            let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
-            let Some(path) = suggestions.get_cloned(index) else { return .None }
-            let _ = setup_commands.try_send(.ScanDirectory { path: path.clone() })
-            s.path_input.set_text(move path)
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord('u', 0), ev) && s.picker_active {
-            let parent = try { std.path.parent(s.picker_path.clone())? } catch { std.NotFound { .. } => s.picker_path.clone() }
-            let _ = setup_commands.try_send(.ScanDirectory { path: parent.clone() })
-            s.path_input.set_text(move parent)
-            return .Redraw
-        }
-        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.picker_active {
-            let suggestions = s.app.suggestions()
-            if suggestions.len() > 0 {
-                let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
-                let Some(path) = suggestions.get_cloned(index) else { return .None }
-                s.path_input.set_text(move path)
-                s.picker_active = false
-                return .Redraw
-            }
-        }
-        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
-        return match s.path_input.handle_key(tui.KeyEvent { code, mods, kind }) {
-            .Changed => { s.picker_active = false; tui.Action.Redraw },
-            .Submit => update(mut s, .Save),
-            .Cancel => update(mut s, .Back),
-            .None => tui.Action.None,
-        }
-    }
-    let overview = match s.app.state() {
-        .ProjectOverview { .. } => true,
-        _ => false,
-    }
-    if tui.matches_chord(tui.chord('q', 0), ev) {
-        return .Quit
-    }
-    if overview && tui.matches_chord(tui.chord('f', 0), ev) {
-        s.summary_input.clear()
-        s.app = s.app.dispatch(.EndSession)
-        return .Redraw
-    }
-    if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
-        return if overview { update(mut s, .Back) } else { .Quit }
-    }
-    if tui.matches_chord(tui.chord('k', 0), ev) { return update(mut s, .Up) }
-    if tui.matches_chord(tui.chord('j', 0), ev) { return update(mut s, .Down) }
-    if tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) { return update(mut s, .Up) }
-    if tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) { return update(mut s, .Down) }
-    if tui.matches_chord(tui.chord('a', 0), ev) && !overview {
-        return update(mut s, .Add)
-    }
-    if tui.matches_chord(tui.chord('r', 0), ev) && !overview {
-        return update(mut s, .Remove)
-    }
-    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && !overview {
-        let Some(project) = selected_project(s) else { return .None }
-        let _ = launch_commands.try_send(.GitStatus { working_dir: project.working_dir.clone() })
-        let _ = launch_commands.try_send(.LoadContext { project_dir: project.working_dir })
-        return update(mut s, .Open)
-    }
-    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Sidebar {
-        return update(mut s, .Open)
-    }
-    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Results {
-        s.workspace_mode = .Focused
-        return .Redraw
-    }
-    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Prompt {
-        let Some(project) = selected_project(s) else { return .None }
-        if !s.agent_session_active {
-            let provider = if project.agent_command == "claude" { AgentProvider.Claude } else { s.agents.preferred_provider() }
-            let program = if provider == AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
-            let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir, project_id: project.id, session_id: project.planner_session_id })
-            s.agent_status = if provider == AgentProvider.Claude { "Starting planner (claude)" } else { "Starting planner (codex)" }
-        } else {
-            s.agent_status = "Resuming planner session"
-        }
-        s.agent_focused = true
-        s.workspace_mode = .Focused
-        s.agent_started = true
-        return .Redraw
-    }
-    if overview {
-        let Some(project) = selected_project(s) else { return .None }
-        if tui.matches_chord(tui.chord('g', 0), ev) {
-            s.review_active = true
-            s.review_picker = true
-            s.review_selected = 0
-            s.review_status = "Loading recent commits"
-            let _ = launch_commands.try_send(.ReviewList { working_dir: project.working_dir })
-            return .Redraw
-        }
-        let launch: Option<LaunchCommand> = if tui.matches_chord(tui.chord('e', 0), ev) {
-            std.Option.Some(LaunchCommand.Run { tool: .Editor, program: project.editor_command, args: Vec.new(), working_dir: project.working_dir })
-        } else if tui.matches_chord(tui.chord('t', 0), ev) {
-            std.Option.Some(LaunchCommand.Run { tool: .Terminal, program: "/bin/sh", args: Vec.new(), working_dir: project.working_dir })
-        } else { .None }
-        match launch {
-            .Some(command) => {
-                s.pending_tool = .Some(command)
-                s.agent_status = "Launching tool"
-                return .Quit
-            }
-            .None => (),
-        }
-    }
-    if ev is terminal.Event.Resize { rows, cols, .. } {
-        let _ = commands.try_send(.Resize { rows: rows.to_u16(), cols: cols.to_u16() })
-        s.agent_terminal.resize(rows.to_u64(), cols.to_u64())
-        return .Redraw
-    }
-    .None
 }
 
 fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {

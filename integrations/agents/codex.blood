@@ -1,13 +1,13 @@
 namespace blood_workbench
 
 @derive(Eq, Show)
-enum AgentProvider {
+pub enum AgentProvider {
     Codex,
     Claude,
 }
 
 @derive(Eq, Show)
-enum AgentServiceCommand {
+pub enum AgentServiceCommand {
     Start { provider: AgentProvider, program: str, working_dir: str, project_id: u64, session_id: str },
     Prompt { text: str },
     Stop,

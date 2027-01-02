@@ -1,0 +1,376 @@
+pub fn send_agent_key(commands: std.sync.Sink<blood_workbench.AgentCommand>, ev: terminal.Event) {
+    let terminal.Event.Key { code, kind, .. } = ev else { return }
+    if kind != terminal.KEY_PRESS && kind != terminal.KEY_REPEAT { return }
+    let text = if code == terminal.KEY_ENTER { "\r" }
+        else if code == terminal.KEY_BACKSPACE { "\x7f" }
+        else if code == terminal.KEY_UP { "\u{1b}[A" }
+        else if code == terminal.KEY_DOWN { "\u{1b}[B" }
+        else if code == terminal.KEY_RIGHT { "\u{1b}[C" }
+        else if code == terminal.KEY_LEFT { "\u{1b}[D" }
+        else { std.text.from_scalar(code) }
+    let _ = commands.try_send(.Input { text })
+}
+
+pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.sync.Sink<blood_workbench.AgentCommand>, setup_commands: std.sync.Sink<blood_workbench.SetupCommand>, agent_commands: std.sync.Sink<blood_workbench.AgentServiceCommand>, launch_commands: std.sync.Sink<blood_workbench.LaunchCommand>) -> tui.Action {
+    if s.mode == .Setup {
+        if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return .Quit
+        }
+        if tui.matches_chord(tui.chord('r', 0), ev) {
+            let _ = setup_commands.try_send(.Verify)
+            return .None
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.agents.ready() {
+            s.app.settings.agent.command = s.agents.preferred()
+            s.settings_dirty = true
+            s.mode = .Selector
+            return .Redraw
+        }
+        return .None
+    }
+    if s.review_active {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            s.review_active = false
+            s.review_picker = false
+            return .Redraw
+        }
+        if s.review_picker {
+            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+                if s.review_selected > 0 { s.review_selected -= 1 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+                let max = s.review_commits.len()
+                if s.review_selected < max { s.review_selected += 1 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+                let Some(project) = blood_workbench.selected_project(s) else { return .None }
+                let target = if s.review_selected == 0 {
+                    blood_workbench.ReviewTarget.WorkingTree
+                } else {
+                    let Some(commit) = s.review_commits.get_cloned(s.review_selected - 1) else { return .None }
+                    blood_workbench.ReviewTarget.Commit { hash: commit.hash }
+                }
+                s.review_picker = false
+                s.review_status = "Loading changes"
+                let _ = launch_commands.try_send(.Review { working_dir: project.working_dir, target })
+                return .Redraw
+            }
+            return .None
+        }
+        let max_scroll = blood_workbench.review_scroll_max(s.review_surface, 24u64)
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            if s.review_scroll > 0 { s.review_scroll -= 1 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.review_scroll < max_scroll { s.review_scroll += 1 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('u', 0), ev) {
+            if s.review_scroll > 12u64 { s.review_scroll -= 12u64 } else { s.review_scroll = 0 }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('d', 0), ev) {
+            s.review_scroll = if s.review_scroll + 12u64 < max_scroll { s.review_scroll + 12u64 } else { max_scroll }
+            return .Redraw
+        }
+        return .None
+    }
+    if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
+        let Some(proposal) = s.pending_proposal.take() else { return .None }
+        let Some(project) = blood_workbench.selected_project(s) else { return .None }
+        let task_id = s.tasks.next_task_id()
+        let provider = if project.agent_command == "claude" { blood_workbench.AgentProvider.Claude } else { s.agents.preferred_provider() }
+        let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+        let title = proposal.title.clone()
+        let goal = proposal.goal.clone()
+        s.tasks = s.tasks.queue(project.id, proposal, "created")
+        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir, project_id: project.id, title, goal })
+        s.agent_status = "Task queued — starting worker"
+        return .Redraw
+    }
+    if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
+        s.pending_proposal = .None
+        s.agent_status = "Task proposal rejected"
+        return .Redraw
+    }
+    if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
+        if tui.matches_chord(tui.chord('h', 0), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Sidebar => .Sidebar,
+                .Results | .Prompt => .Sidebar,
+            }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('l', 0), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Sidebar => .Results,
+                .Results | .Prompt => s.workspace_pane,
+            }
+            return .Redraw
+        }
+        if s.workspace_pane == .Sidebar {
+            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+                if s.selected > 0u64 { s.selected -= 1u64 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+                if s.selected + 1u64 < s.app.registry_len() { s.selected += 1u64 }
+                return .Redraw
+            }
+        } else if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Results => .Results,
+                .Prompt => .Results,
+                .Sidebar => .Sidebar,
+            }
+            return .Redraw
+        } else if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Results => .Prompt,
+                .Prompt => .Prompt,
+                .Sidebar => .Sidebar,
+            }
+            return .Redraw
+        }
+    }
+    if s.agent_focused {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            s.agent_focused = false
+            s.workspace_mode = .Navigate
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_UP, 0), ev) {
+            s.agent_output_follow = false
+            s.agent_output_scroll += 8u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_PAGE_DOWN, 0), ev) {
+            if !s.agent_output_follow {
+                if s.agent_output_scroll > 8u32 { s.agent_output_scroll -= 8u32 } else { s.agent_output_scroll = 0u32 }
+                if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
+            }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_END, 0), ev) {
+            s.agent_output_follow = true
+            s.agent_output_scroll = 0u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            let prompt = s.agent_prompt.text()
+            if prompt.is_empty() { return .None }
+            let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
+            s.agent_responses.push("> ${prompt}")
+            s.agent_streaming = false
+            s.agent_output_follow = true
+            s.agent_output_scroll = 0u32
+            s.agent_prompt.clear()
+            s.agent_status = "Working"
+            return .Redraw
+        }
+        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
+        return match s.agent_prompt.handle_key(tui.KeyEvent { code, mods, kind }) {
+            .Changed => .Redraw,
+            .Submit => {
+                let prompt = s.agent_prompt.text()
+                if prompt.is_empty() { return .None }
+                let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
+                s.agent_responses.push("> ${prompt}")
+                s.agent_streaming = false
+                s.agent_prompt.clear()
+                s.agent_status = "Working"
+                .Redraw
+            }
+            .Cancel => { s.agent_focused = false; s.workspace_mode = .Navigate; .Redraw }
+            .None => .None,
+        }
+    }
+    if s.workspace_mode == .Focused && s.workspace_pane == .Results {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            s.workspace_mode = .Navigate
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            s.agent_output_follow = false
+            s.agent_output_scroll += 1u32
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.agent_output_scroll > 0u32 { s.agent_output_scroll -= 1u32 }
+            if s.agent_output_scroll == 0u32 { s.agent_output_follow = true }
+            return .Redraw
+        }
+    }
+    if s.app.state() is .SessionSummary {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return blood_workbench.update(mut s, .Back)
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            let Some(project) = blood_workbench.selected_project(s) else { return .None }
+            let summary = s.summary_input.text()
+            let _ = launch_commands.try_send(.SessionFinish { project_dir: project.working_dir, summary })
+            s.agent_status = "Saving session"
+            return .Redraw
+        }
+        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
+        return match s.summary_input.handle_key(tui.KeyEvent { code, mods, kind }) {
+            .Changed => .Redraw,
+            .Submit => .Redraw,
+            .Cancel => blood_workbench.update(mut s, .Back),
+            .None => .None,
+        }
+    }
+    if s.mode == .Registering {
+        if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+            return blood_workbench.update(mut s, .Back)
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
+            if s.picker_active {
+                let suggestions = s.app.suggestions()
+                if suggestions.len() > 0 {
+                    let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
+                    let Some(path) = suggestions.get_cloned(index) else { return .None }
+                    s.path_input.set_text(move path)
+                    s.picker_active = false
+                    return .Redraw
+                }
+            }
+            return blood_workbench.update(mut s, .Save)
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
+            return blood_workbench.update(mut s, .Complete)
+        }
+        if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+            if s.picker_active {
+                let suggestions = s.app.suggestions()
+                if s.suggestion_index + 1 < suggestions.len() { s.suggestion_index += 1 }
+                return .Redraw
+            }
+        }
+        if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+            if s.picker_active {
+                if s.suggestion_index > 0 { s.suggestion_index -= 1 }
+                return .Redraw
+            }
+        }
+        if tui.matches_chord(tui.chord('n', 0), ev) && s.picker_active {
+            let suggestions = s.app.suggestions()
+            if suggestions.len() == 0 { return .None }
+            let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
+            let Some(path) = suggestions.get_cloned(index) else { return .None }
+            let _ = setup_commands.try_send(.ScanDirectory { path: path.clone() })
+            s.path_input.set_text(move path)
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord('u', 0), ev) && s.picker_active {
+            let parent = try { std.path.parent(s.picker_path.clone())? } catch { std.NotFound { .. } => s.picker_path.clone() }
+            let _ = setup_commands.try_send(.ScanDirectory { path: parent.clone() })
+            s.path_input.set_text(move parent)
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && s.picker_active {
+            let suggestions = s.app.suggestions()
+            if suggestions.len() > 0 {
+                let index = if s.suggestion_index < suggestions.len() { s.suggestion_index } else { 0 }
+                let Some(path) = suggestions.get_cloned(index) else { return .None }
+                s.path_input.set_text(move path)
+                s.picker_active = false
+                return .Redraw
+            }
+        }
+        let terminal.Event.Key { code, mods, kind, .. } = ev else { return .None }
+        return match s.path_input.handle_key(tui.KeyEvent { code, mods, kind }) {
+            .Changed => { s.picker_active = false; tui.Action.Redraw },
+            .Submit => blood_workbench.update(mut s, .Save),
+            .Cancel => blood_workbench.update(mut s, .Back),
+            .None => tui.Action.None,
+        }
+    }
+    let overview = match s.app.state() {
+        .ProjectOverview { .. } => true,
+        _ => false,
+    }
+    if tui.matches_chord(tui.chord('q', 0), ev) {
+        return .Quit
+    }
+    if overview && tui.matches_chord(tui.chord('f', 0), ev) {
+        s.summary_input.clear()
+        s.app = s.app.dispatch(.EndSession)
+        return .Redraw
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+        return if overview { blood_workbench.update(mut s, .Back) } else { .Quit }
+    }
+    if tui.matches_chord(tui.chord('k', 0), ev) { return blood_workbench.update(mut s, .Up) }
+    if tui.matches_chord(tui.chord('j', 0), ev) { return blood_workbench.update(mut s, .Down) }
+    if tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) { return blood_workbench.update(mut s, .Up) }
+    if tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) { return blood_workbench.update(mut s, .Down) }
+    if tui.matches_chord(tui.chord('a', 0), ev) && !overview {
+        return blood_workbench.update(mut s, .Add)
+    }
+    if tui.matches_chord(tui.chord('r', 0), ev) && !overview {
+        return blood_workbench.update(mut s, .Remove)
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && !overview {
+        let Some(project) = blood_workbench.selected_project(s) else { return .None }
+        let _ = launch_commands.try_send(.GitStatus { working_dir: project.working_dir.clone() })
+        let _ = launch_commands.try_send(.LoadContext { project_dir: project.working_dir })
+        return blood_workbench.update(mut s, .Open)
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Sidebar {
+        return blood_workbench.update(mut s, .Open)
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Results {
+        s.workspace_mode = .Focused
+        return .Redraw
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Prompt {
+        let Some(project) = blood_workbench.selected_project(s) else { return .None }
+        if !s.agent_session_active {
+            let provider = if project.agent_command == "claude" { blood_workbench.AgentProvider.Claude } else { s.agents.preferred_provider() }
+            let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+            let _ = agent_commands.try_send(.Start { provider: provider.clone(), program, working_dir: project.working_dir, project_id: project.id, session_id: project.planner_session_id })
+            s.agent_status = if provider == blood_workbench.AgentProvider.Claude { "Starting planner (claude)" } else { "Starting planner (codex)" }
+        } else {
+            s.agent_status = "Resuming planner session"
+        }
+        s.agent_focused = true
+        s.workspace_mode = .Focused
+        s.agent_started = true
+        return .Redraw
+    }
+    if overview {
+        let Some(project) = blood_workbench.selected_project(s) else { return .None }
+        if tui.matches_chord(tui.chord('g', 0), ev) {
+            s.review_active = true
+            s.review_picker = true
+            s.review_selected = 0
+            s.review_status = "Loading recent commits"
+            let _ = launch_commands.try_send(.ReviewList { working_dir: project.working_dir })
+            return .Redraw
+        }
+        let launch: Option<blood_workbench.LaunchCommand> = if tui.matches_chord(tui.chord('e', 0), ev) {
+            std.Option.Some(blood_workbench.LaunchCommand.Run { tool: .Editor, program: project.editor_command, args: Vec.new(), working_dir: project.working_dir })
+        } else if tui.matches_chord(tui.chord('t', 0), ev) {
+            std.Option.Some(blood_workbench.LaunchCommand.Run { tool: .Terminal, program: "/bin/sh", args: Vec.new(), working_dir: project.working_dir })
+        } else { .None }
+        match launch {
+            .Some(command) => {
+                s.pending_tool = .Some(command)
+                s.agent_status = "Launching tool"
+                return .Quit
+            }
+            .None => (),
+        }
+    }
+    if ev is terminal.Event.Resize { rows, cols, .. } {
+        let _ = commands.try_send(.Resize { rows: rows.to_u16(), cols: cols.to_u16() })
+        s.agent_terminal.resize(rows.to_u64(), cols.to_u64())
+        return .Redraw
+    }
+    .None
+}
+

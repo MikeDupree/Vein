@@ -79,7 +79,7 @@ fn verify_agents(agents: AgentAvailability) -> AgentAvailability needs { std.sys
 }
 
 @derive(Eq, Show)
-enum SetupCommand {
+pub enum SetupCommand {
     Rescan,
     Verify,
     ScanDirectory { path: str },

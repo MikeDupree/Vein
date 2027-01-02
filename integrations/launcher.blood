@@ -1,7 +1,7 @@
 namespace blood_workbench
 
 @derive(Eq, Show)
-enum ReviewTarget {
+pub enum ReviewTarget {
     WorkingTree,
     Commit { hash: str },
 }
@@ -13,7 +13,7 @@ struct ReviewCommit {
 }
 
 @derive(Eq, Show)
-enum LaunchCommand {
+pub enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
     GitStatus { working_dir: str },
     LoadContext { project_dir: str },

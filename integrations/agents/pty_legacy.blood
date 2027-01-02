@@ -1,7 +1,7 @@
 namespace blood_workbench
 
 @derive(Eq, Show)
-enum AgentCommand {
+pub enum AgentCommand {
     Start { program: str, working_dir: str, rows: u16, cols: u16 },
     Input { text: str },
     Resize { rows: u16, cols: u16 },
