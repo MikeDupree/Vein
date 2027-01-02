@@ -32,6 +32,9 @@ namespace blood_workbench
     created_at: str,
     started_at: str,
     completed_at: str,
+    sync_provider: str = "",
+    sync_id: str = "",
+    sync_status: str = "local",
 }
 
 @derive(Eq, Show, std.Json) pub struct TaskDocument {
@@ -76,6 +79,9 @@ pub fn Task.from_proposal(id: u64, project_id: u64, proposal: TaskProposal, move
         created_at: timestamp,
         started_at: "",
         completed_at: "",
+        sync_provider: "",
+        sync_id: "",
+        sync_status: "local",
     }
 }
 

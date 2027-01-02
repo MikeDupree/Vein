@@ -9,6 +9,8 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         workspace_pane: .Sidebar,
         workspace_mode: .Navigate,
         command_prefix_pending: false,
+        task_filter: .All,
+        task_selected: 0,
         path_input: tui.TextInputState.single_line(),
         picker_active: false,
         picker_path: "",
@@ -215,11 +217,6 @@ fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
                 let Some(project) = s.app.registry.get(index) else { continue }
                 let marker = if index == s.selected { "> " } else { "  " }
                 v.text("${marker}${icon_project()} ${project.name}", foreground: if index == s.selected { theme.selection } else { theme.text }, bold: index == s.selected)
-                if index == s.selected {
-                    for task in s.tasks.for_project(project.id) {
-                        v.text("    ${task_status_icon(task.status)} ${task.title}", foreground: if task.status == .Error { theme.warning } else { theme.muted })
-                    }
-                }
             }
         }
         v.text("", height: .Fill)
@@ -236,6 +233,69 @@ fn task_status_icon(status: TaskStatus) -> str {
         .Complete => icon_success(),
         .Error => icon_error(),
     }
+}
+
+fn task_filter_matches(task: Task, filter: TaskFilter) -> bool {
+    match filter {
+        .All => true,
+        .New => task.status == .New,
+        .Assigned => task.status == .Assigned,
+        .Pending => task.status == .Pending,
+        .Complete => task.status == .Complete,
+        .Error => task.status == .Error,
+    }
+}
+
+fn task_filter_label(filter: TaskFilter) -> str {
+    match filter {
+        .All => "all",
+        .New => "new",
+        .Assigned => "assigned",
+        .Pending => "waiting",
+        .Complete => "complete",
+        .Error => "error",
+    }
+}
+
+fn task_status_label(status: TaskStatus) -> str {
+    match status {
+        .New => "new",
+        .Assigned => "assigned",
+        .Pending => "waiting",
+        .Complete => "complete",
+        .Error => "error",
+    }
+}
+
+fn task_sync_label(task: Task) -> str {
+    if task.sync_provider.is_empty() { "local" }
+    else if task.sync_id.is_empty() { "${task.sync_provider} ${task.sync_status}" }
+    else { "${task.sync_provider} ${task.sync_id} ${task.sync_status}" }
+}
+
+fn draw_workspace_tasks(mut s: UiState, mut v: tui.View<UiMsg>) {
+    let theme = vein_theme()
+    let Some(project) = selected_project(s) else {
+        v.text("No project selected.", foreground: theme.muted)
+        return
+    }
+    let tasks = s.tasks.for_project(project.id)
+    v.text("${icon_context()} TASKS", foreground: theme.selection, bold: true)
+    v.divider(foreground: theme.border)
+    v.text("Filter: ${task_filter_label(s.task_filter)}    [ / ] change filter", foreground: theme.muted)
+    v.divider(foreground: theme.border)
+    let visible = 0u64
+    for task in tasks {
+        if !task_filter_matches(task, s.task_filter) { continue }
+        let marker = if visible == s.task_selected { "> " } else { "  " }
+        let foreground = if visible == s.task_selected { theme.selection } else if task.status == .Error { theme.warning } else { theme.text }
+        v.text("${marker}${task_status_icon(task.status)} #${task.id} ${task.title}", foreground: foreground, bold: visible == s.task_selected)
+        v.text("    ${task_status_label(task.status)} · ${task_sync_label(task)}", foreground: theme.muted)
+        visible += 1u64
+    }
+    if visible == 0u64 { v.text("No tasks match this filter.", foreground: theme.muted) }
+    v.text("", height: .Fill)
+    v.text("J / K  select task    [ / ]  filter statuses", foreground: theme.muted, dim: true)
 }
 
 fn overview_activity_icon(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {
@@ -288,7 +348,11 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
         draw_workspace_header(mut s, mut v)
         v.divider(foreground: theme.border)
         v.col(width: .Fill, height: .Fill) { v =>
-            vein_panel(mut v, "workspace-results", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) }) { v => draw_workspace_results(mut s, mut v) }
+            if s.workspace_pane == .Tasks {
+                vein_panel(mut v, "workspace-tasks", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Tasks, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) }) { v => draw_workspace_tasks(mut s, mut v) }
+            } else {
+                vein_panel(mut v, "workspace-results", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) }) { v => draw_workspace_results(mut s, mut v) }
+            }
             vein_panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
@@ -363,6 +427,7 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.app = s.app.dispatch(.SelectProject { project_id: project.id })
             s.workspace_pane = .Prompt
             s.workspace_mode = .Navigate
+            s.task_selected = 0
             .Redraw
         }
         .Add => {
@@ -666,6 +731,8 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         workspace_pane: .Sidebar,
         workspace_mode: .Navigate,
         command_prefix_pending: false,
+        task_filter: .All,
+        task_selected: 0,
         path_input: tui.TextInputState.single_line(),
         picker_active: false,
         picker_path: "",
@@ -1013,6 +1080,8 @@ test "Enter starts and focuses the agent session, Esc returns to Vein" {
     let k_key = terminal.Event.Key { code: 'k', mods: 0, kind: terminal.KEY_PRESS, key: 'k', us_key: .None }
     let _ = on_key(mut state, h_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Sidebar
+    let _ = on_key(mut state, l_key, command_sink, setup_sink, native_sink, launch_sink)
+    assert state.workspace_pane == .Tasks
     let _ = on_key(mut state, l_key, command_sink, setup_sink, native_sink, launch_sink)
     assert state.workspace_pane == .Results
     let _ = on_key(mut state, enter, command_sink, setup_sink, native_sink, launch_sink)

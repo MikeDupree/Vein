@@ -47,8 +47,19 @@ pub enum UiMode {
 @derive(Copy, Eq, Show)
 pub enum WorkspacePane {
     Sidebar,
+    Tasks,
     Results,
     Prompt,
+}
+
+@derive(Copy, Eq, Show)
+pub enum TaskFilter {
+    All,
+    New,
+    Assigned,
+    Pending,
+    Complete,
+    Error,
 }
 
 @derive(Copy, Eq, Show)
@@ -64,6 +75,8 @@ pub struct UiState {
     workspace_pane: WorkspacePane,
     workspace_mode: WorkspaceMode,
     command_prefix_pending: bool,
+    task_filter: TaskFilter,
+    task_selected: u64,
     path_input: tui.TextInputState,
     picker_active: bool,
     picker_path: str,

@@ -167,14 +167,16 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         if tui.matches_chord(tui.chord(terminal.KEY_TAB, terminal.MOD_SHIFT), ev) {
             s.workspace_pane = match s.workspace_pane {
                 .Sidebar => .Prompt,
-                .Results => .Sidebar,
+                .Tasks => .Sidebar,
+                .Results => .Tasks,
                 .Prompt => .Results,
             }
             return .Redraw
         }
         if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
             s.workspace_pane = match s.workspace_pane {
-                .Sidebar => .Results,
+                .Sidebar => .Tasks,
+                .Tasks => .Results,
                 .Results => .Prompt,
                 .Prompt => .Sidebar,
             }
@@ -183,16 +185,57 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         if tui.matches_chord(tui.chord('h', 0), ev) {
             s.workspace_pane = match s.workspace_pane {
                 .Sidebar => .Sidebar,
-                .Results | .Prompt => .Sidebar,
+                .Tasks | .Results | .Prompt => .Sidebar,
             }
             return .Redraw
         }
         if tui.matches_chord(tui.chord('l', 0), ev) {
             s.workspace_pane = match s.workspace_pane {
-                .Sidebar => .Results,
-                .Results | .Prompt => s.workspace_pane,
+                .Sidebar => .Tasks,
+                .Tasks => .Results,
+                .Results => .Prompt,
+                .Prompt => .Prompt,
             }
             return .Redraw
+        }
+        if s.workspace_pane == .Tasks {
+            if tui.matches_chord(tui.chord('[', 0), ev) {
+                s.task_filter = match s.task_filter {
+                    .All => .Error,
+                    .New => .All,
+                    .Assigned => .New,
+                    .Pending => .Assigned,
+                    .Complete => .Pending,
+                    .Error => .Complete,
+                }
+                s.task_selected = 0
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord(']', 0), ev) {
+                s.task_filter = match s.task_filter {
+                    .All => .New,
+                    .New => .Assigned,
+                    .Assigned => .Pending,
+                    .Pending => .Complete,
+                    .Complete => .Error,
+                    .Error => .All,
+                }
+                s.task_selected = 0
+                return .Redraw
+            }
+            let Some(project) = blood_workbench.selected_project(s) else { return .None }
+            let count = 0u64
+            for task in s.tasks.for_project(project.id) {
+                if blood_workbench.task_filter_matches(task, s.task_filter) { count += 1u64 }
+            }
+            if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
+                if s.task_selected > 0u64 { s.task_selected -= 1u64 }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
+                if count > 0u64 && s.task_selected + 1u64 < count { s.task_selected += 1u64 }
+                return .Redraw
+            }
         }
         if s.workspace_pane == .Sidebar {
             if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
@@ -205,6 +248,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             }
         } else if tui.matches_chord(tui.chord('k', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_UP, 0), ev) {
             s.workspace_pane = match s.workspace_pane {
+                .Tasks => .Tasks,
                 .Results => .Results,
                 .Prompt => .Results,
                 .Sidebar => .Sidebar,
@@ -212,6 +256,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             return .Redraw
         } else if tui.matches_chord(tui.chord('j', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_DOWN, 0), ev) {
             s.workspace_pane = match s.workspace_pane {
+                .Tasks => .Tasks,
                 .Results => .Prompt,
                 .Prompt => .Prompt,
                 .Sidebar => .Sidebar,
@@ -430,6 +475,9 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Results {
         s.workspace_mode = .Focused
+        return .Redraw
+    }
+    if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Tasks {
         return .Redraw
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Prompt {
