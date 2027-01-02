@@ -245,6 +245,10 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
             let prompt = s.agent_prompt.text()
             if prompt.is_empty() { return .None }
+            if s.agent_streaming {
+                s.agent_status = "Planner is still working"
+                return .Redraw
+            }
             if s.pending_task_id is .Some(task_id) {
                 let Some(task) = s.tasks.get(task_id) else { return .None }
                 let Some(project) = blood_workbench.selected_project(s) else { return .None }
@@ -261,7 +265,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             }
             let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
             s.agent_responses.push("> ${prompt}")
-            s.agent_streaming = false
+            s.agent_streaming = true
             s.agent_output_follow = true
             s.agent_output_scroll = 0u32
             s.agent_prompt.clear()
@@ -274,9 +278,13 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             .Submit => {
                 let prompt = s.agent_prompt.text()
                 if prompt.is_empty() { return .None }
+                if s.agent_streaming {
+                    s.agent_status = "Planner is still working"
+                    return .Redraw
+                }
                 let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
                 s.agent_responses.push("> ${prompt}")
-                s.agent_streaming = false
+                s.agent_streaming = true
                 s.agent_prompt.clear()
                 s.agent_status = "Working"
                 .Redraw

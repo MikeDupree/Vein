@@ -497,6 +497,7 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .AgentReady => {
             s.agent_status = "Ready"
             s.agent_session_active = true
+            s.agent_streaming = false
             if s.agent_responses.len() > 0 {
                 let Some(response) = s.agent_responses.get_cloned(s.agent_responses.len() - 1u64) else { return .Redraw }
                 let proposal = try { extract_task_proposal(response)? } catch { std.json.Bad { .. } => .None }
@@ -598,9 +599,6 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
         let launch_worker_task: std.tasks.Task<(), std.tasks.NoError> = fork {
             launch_worker(launch_commands, launch_output_sink, waker, home)
         }
-        let launch_worker_task_2: std.tasks.Task<(), std.tasks.NoError> = fork {
-            launch_worker(launch_commands, launch_output_sink, waker, home)
-        }
         let pulse_task: std.tasks.Task<(), std.tasks.NoError> = fork {
             loop {
                 if std.sync.Atomic.load(pulse_stop, .Relaxed) { break }
@@ -642,11 +640,9 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
         std.sync.Sink.release(move agent_command_sink)
         std.tasks.Task.join_ok<()> (move native_worker_task)
         let _ = launch_command_sink.try_send(.Stop)
-        let _ = launch_command_sink.try_send(.Stop)
         std.sync.Sink.release(move launch_event_commands)
         std.sync.Sink.release(move launch_command_sink)
         std.tasks.Task.join_ok<()> (move launch_worker_task)
-        std.tasks.Task.join_ok<()> (move launch_worker_task_2)
         std.sync.Channel.release(move commands)
         std.sync.Sink.release(move output_sink)
         std.sync.Channel.release(move setup_commands)

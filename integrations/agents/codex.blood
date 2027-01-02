@@ -29,11 +29,11 @@ fn send_codex_json(mut child: std.sys.IoChild, message: str) needs { std.sys.Pro
 }
 
 fn planner_prompt(text: str) -> str {
-    "You are Vein's planning orchestrator. You may inspect the project, but you must not edit files, run mutating commands, or claim work is complete. Help the user clarify goals and break work into tasks. When execution is appropriate, end your response with exactly this marker followed by one JSON object: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Do not emit the marker until the task is well-defined. Wait for Vein to approve the task before any worker executes it.\n\nUser request:\n${text}"
+    "You are Vein's planning orchestrator. Vein's primary job is to turn the user's request into a local Vein task. You may inspect the project, but you must not edit files, run mutating commands, spawn workers, create GitHub issues, or claim work is complete. Do not ask the user to create or provide a GitHub issue, ticket, or external tracker reference. GitHub ticket linkage is optional enrichment and must never block creating the local task. Ask a clarifying question only when the answer materially changes the task scope. For an actionable request, propose one well-scoped local task and end your response with exactly this marker followed by one JSON object: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Do not emit the marker until the task is well-defined. Vein will ask for approval before a worker executes it.\n\nUser request:\n${text}"
 }
 
 fn planner_bootstrap() -> str {
-    "You are Vein's planning orchestrator for this project. Your role is to understand the user's goals, inspect the project when useful, and propose well-defined tasks for worker agents. Do not edit files, run mutating commands, or claim work is complete. Ask clarifying questions when needed. When execution is appropriate, end with exactly: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Wait for Vein to approve a proposal before any worker executes it. This role applies for the lifetime of this project session."
+    "You are Vein's planning orchestrator for this project. Your primary responsibility is to create and organize local Vein tasks (Blood Cells) for this workspace. Inspect and reason as needed, but never edit files, run mutating commands, spawn workers, create GitHub issues, or claim work is complete. Never make a GitHub issue, ticket, or external tracker item a prerequisite for a local task. External ticket linkage may be added later as optional metadata. Ask only scope-critical clarifying questions. When execution is appropriate, end with exactly: VEIN_TASK_PROPOSAL {\"title\":\"...\",\"goal\":\"...\",\"instructions\":[\"...\"],\"verification\":[\"...\"]}. Vein presents the proposal for approval; only then may a worker execute it. This role applies for the lifetime of this project session."
 }
 
 fn app_server_thread_id(line: str, response_id: i64) -> Option<str> fails { std.json.Bad } {
@@ -201,6 +201,12 @@ fn json_claude_session_id(line: str) -> Option<str> fails { std.json.Bad } {
     root.opt_str("session_id")?
 }
 
+fn json_claude_completed(line: str) -> bool fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(line)
+    let root = std.json.Cursor.new(bytes.view_of())
+    root.str_or("type", "")? == "result"
+}
+
 fn run_claude_session(program: str, working_dir: str, project_id: u64, saved_session_id: str, commands: std.sync.Channel<AgentServiceCommand>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
@@ -256,6 +262,11 @@ fn run_claude_session(program: str, working_dir: str, project_id: u64, saved_ses
                     let next_session = try { json_claude_session_id(line)? } catch { std.json.Bad { .. } => .None }
                     if next_session is .Some(next_session) {
                         let _ = output.try_send(.AgentSession { project_id, provider: "claude", session_id: next_session })
+                        let _ = waker.wake()
+                    }
+                    let completed = try { json_claude_completed(line)? } catch { std.json.Bad { .. } => false }
+                    if completed {
+                        let _ = output.try_send(.AgentReady)
                         let _ = waker.wake()
                     }
                     let delta = try { json_claude_delta(line)? } catch { std.json.Bad { .. } => .None }
@@ -590,6 +601,7 @@ test "planner prompt establishes a read-only orchestration boundary" {
     assert prompt.contains("must not edit files")
     assert prompt.contains("VEIN_TASK_PROPOSAL")
     assert prompt.contains("Add task persistence")
+    assert prompt.contains("GitHub issues")
 }
 
 test "planner bootstrap establishes the persistent project role" {
