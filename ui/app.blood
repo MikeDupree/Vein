@@ -20,6 +20,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_started: false,
         agent_session_active: false,
         pulse: false,
+        splash_elapsed_ms: 0,
         agent_output_follow: true,
         agent_output_scroll: 0u32,
         agent_status: "Not started",
@@ -98,6 +99,41 @@ fn draw_setup(s: UiState, mut v: tui.View<UiMsg>) {
                 v.text("R  verify/rescan    Q  quit", foreground: th.quiet.foreground, dim: true)
             }
         }
+    }
+}
+
+fn splash_frame(elapsed_ms: u64) -> str {
+    match (elapsed_ms / 250u64) % 4u64 {
+        0 => "◈ · · ·",
+        1 => "· ◈ · ·",
+        2 => "· · ◈ ·",
+        _ => "· · · ◈",
+    }
+}
+
+fn splash_progress(elapsed_ms: u64) -> str {
+    match elapsed_ms / 1000u64 {
+        0 => "▰□□□□",
+        1 => "▰▰□□□",
+        2 => "▰▰▰□□",
+        3 => "▰▰▰▰□",
+        _ => "▰▰▰▰▰",
+    }
+}
+
+fn draw_splash(s: UiState, mut v: tui.View<UiMsg>) {
+    let th = vein_theme()
+    let frame = splash_frame(s.splash_elapsed_ms)
+    v.col(width: .Fill, height: .Fill, background: th.background, padding: .x(2)) { v =>
+        v.text("", height: .Fill)
+        v.text("V E I N", foreground: th.text, bold: true)
+        v.text("${frame}  BLOOD WORKBENCH  ${frame}", foreground: if s.pulse { th.blood } else { th.selection }, bold: true)
+        v.text("", height: .Hug)
+        v.text("Binding the workbench", foreground: th.text)
+        v.text(splash_progress(s.splash_elapsed_ms), foreground: th.blood)
+        v.text("", height: .Hug)
+        v.text("Press uppercase S to skip", foreground: th.muted, dim: true)
+        v.text("", height: .Fill)
     }
 }
 
@@ -402,6 +438,7 @@ fn draw(mut s: UiState, mut v: tui.View<UiMsg>) {
         return
     }
     match s.mode {
+        .Splash => draw_splash(s, mut v),
         .Setup => draw_setup(s, mut v),
         .Selector => match s.app.state() {
             .ProjectSelector => draw_workspace(mut s, mut v),
@@ -528,6 +565,17 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.pulse = !s.pulse
             .Redraw
         }
+        .SplashTick { elapsed_ms } => {
+            if s.mode == .Splash {
+                s.splash_elapsed_ms = elapsed_ms
+                if elapsed_ms >= 5_000u64 {
+                    s.mode = if s.agents.ready() { .Selector } else { .Setup }
+                }
+                .Redraw
+            } else {
+                .None
+            }
+        }
         .AgentSession { project_id, provider, session_id } => {
             s.app = s.app.record_planner_session(project_id, provider, session_id)
             s.dirty = true
@@ -633,7 +681,7 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
     }
 }
 
-fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
+fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
     let config = tui.RunConfig { title: "Blood Workbench", tick_ms: 0 }
     let rt = tui.Runtime.new<UiMsg>(100, 32, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     let wake = terminal.WakeChannel.open()
@@ -674,13 +722,20 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
             launch_worker(launch_commands, launch_output_sink, waker, home)
         }
         let pulse_task: std.tasks.Task<(), std.tasks.NoError> = fork {
+            let splash_timer = std.time.Timer.start()
+            let last_pulse = 0u64
             loop {
                 if std.sync.Atomic.load(pulse_stop, .Relaxed) { break }
-                let _ = try { std.tasks.sleep(std.time.Duration { ns: 450_000_000i64 })? } catch {
+                let _ = try { std.tasks.sleep(std.time.Duration { ns: 100_000_000i64 })? } catch {
                     std.tasks.Cancelled {} => break
                 }
                 if std.sync.Atomic.load(pulse_stop, .Relaxed) { break }
-                let _ = pulse_sink.try_send(.Pulse)
+                let elapsed_ms = splash_timer.elapsed_ms()
+                let _ = pulse_sink.try_send(.SplashTick { elapsed_ms })
+                if elapsed_ms / 450u64 > last_pulse {
+                    last_pulse = elapsed_ms / 450u64
+                    let _ = pulse_sink.try_send(.Pulse)
+                }
                 let _ = waker.wake()
             }
         }
@@ -729,14 +784,14 @@ fn run_tui_cycle(move state: UiState, path_env: str, home: str) -> (UiState, i32
     (state, status)
 }
 
-pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
+pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, pty.PtySys, std.tasks.Tasks } fails { std.sys.IoError, std.NotFound } {
     let path_env = match std.sys.Env.var("PATH") { .Some(value) => value, .None => "" }
     let home = match std.sys.Env.var("HOME") { .Some(value) => value, .None => "" }
     let agents = discover_agents(path_env.clone())?
     let state = UiState {
         app,
         selected: 0,
-        mode: if agents.ready() { .Selector } else { .Setup },
+        mode: .Splash,
         workspace_pane: .Sidebar,
         workspace_mode: .Navigate,
         command_prefix_pending: false,
@@ -751,6 +806,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agent_started: false,
         agent_session_active: false,
         pulse: false,
+        splash_elapsed_ms: 0,
         agent_output_follow: true,
         agent_output_scroll: 0u32,
         agent_status: "Not started",
@@ -824,6 +880,41 @@ test "Vein pulse toggles the emblem phase" {
     assert state.pulse
     let _ = update(mut state, .Pulse)
     assert !state.pulse
+}
+
+test "splash animation advances and exits after five seconds" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Splash
+    let _ = update(mut state, .SplashTick { elapsed_ms: 1250u64 })
+    assert state.splash_elapsed_ms == 1250u64
+    assert state.mode == .Splash
+    let _ = update(mut state, .SplashTick { elapsed_ms: 5000u64 })
+    assert state.mode == .Setup
+}
+
+test "splash renders its skip prompt and animated frame" {
+    let app = AppController {
+        state: .ProjectSelector,
+        registry: ProjectRegistry.new(),
+        registry_path: "/tmp/blood-workbench-test/projects.json",
+        settings: Settings.default(),
+        suggestions: Vec.new(),
+    }
+    let state = test_ui_state(move app)
+    state.mode = .Splash
+    state.splash_elapsed_ms = 750u64
+    let harness = tui.TestApp.new<UiMsg>(100, 32)
+    let _bytes = harness.draw({ mut v => draw_splash(state, mut v) })
+    assert harness.contains("V E I N")
+    assert harness.contains("Press uppercase S to skip")
+    assert harness.contains("▰□□□")
 }
 
 test "headless selector renders a registered project" {
