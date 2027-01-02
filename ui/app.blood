@@ -86,7 +86,7 @@ struct UiState {
     review_scroll: u64,
     review_surface: ReviewSurface,
     review_status: str,
-    tasks: Vec<Task>,
+    tasks: TaskScheduler,
     pending_proposal: Option<TaskProposal>,
     settings_dirty: bool,
     dirty: bool,
@@ -132,7 +132,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         review_scroll: 0,
         review_surface: ReviewSurface.new(1024u64, 240u64),
         review_status: "Not loaded",
-        tasks: Vec.new(),
+        tasks: TaskScheduler.new(),
         pending_proposal: .None,
         settings_dirty: false,
         dirty: false,
@@ -447,7 +447,7 @@ fn draw_workspace_header(mut s: UiState, mut v: tui.View<UiMsg>) {
             v.text(project.working_dir, foreground: theme.muted)
         }
         v.col(width: .Hug, height: .Hug) { v =>
-            v.text("${icon_context()} ${s.tasks.len()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
+            v.text("${icon_context()} ${s.tasks.count()} tasks    ${overview_activity_icon(s.agent_focused, s.agent_streaming, s.review_active)} ${overview_activity_label(s.agent_focused, s.agent_streaming, s.review_active)}", foreground: theme.text)
             v.text("${icon_git()} ${s.project_status.branch}    ${git_status_icon(s.project_status.worktree)} ${git_status_count(s.project_status.worktree, s.project_status.change_count)}", foreground: if s.project_status.worktree == .Dirty { theme.warning } else { theme.muted })
         }
     }
@@ -885,8 +885,7 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
         let Some(proposal) = s.pending_proposal.take() else { return .None }
         let Some(project) = selected_project(s) else { return .None }
-        let task = Task.from_proposal(s.tasks.len() + 1u64, project.id, proposal, "created")
-        s.tasks.push(task)
+        s.tasks = s.tasks.queue(project.id, proposal, "created")
         s.agent_status = "Task created — worker pending"
         return .Redraw
     }
@@ -1299,7 +1298,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
             review_scroll: 0,
             review_surface: ReviewSurface.new(1024u64, 240u64),
             review_status: "Not loaded",
-            tasks: Vec.new(),
+            tasks: TaskScheduler.new(),
             pending_proposal: .None,
         settings_dirty: false,
         dirty: false,

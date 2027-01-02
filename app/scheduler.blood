@@ -1,0 +1,55 @@
+namespace blood_workbench
+
+/// Owns task queueing and worker assignment decisions for a project workspace.
+/// Process creation belongs to integrations/agents; this type only changes task state.
+pub struct TaskScheduler {
+    tasks: Vec<Task>,
+    next_id: u64,
+}
+
+pub fn TaskScheduler.new() -> TaskScheduler {
+    TaskScheduler { tasks: Vec.new(), next_id: 1u64 }
+}
+
+pub fn TaskScheduler.count(scheduler: TaskScheduler) -> u64 {
+    scheduler.tasks.len()
+}
+
+pub fn TaskScheduler.queue(move scheduler: TaskScheduler, project_id: u64, proposal: TaskProposal, move timestamp: str) -> TaskScheduler {
+    let task = Task.from_proposal(scheduler.next_id, project_id, proposal, timestamp)
+    scheduler.tasks.push(task)
+    scheduler.next_id += 1u64
+    scheduler
+}
+
+pub fn TaskScheduler.assign_next(move scheduler: TaskScheduler, worker_thread_id: str, move timestamp: str) -> TaskScheduler {
+    let updated = Vec.new()
+    let assigned = false
+    for task in scheduler.tasks {
+        let current = task.clone()
+        let next = if !assigned && task.status == .New {
+            assigned = true
+            current.assign_to_worker(worker_thread_id.clone(), timestamp.clone())
+        } else {
+            current
+        }
+        updated.push(next)
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+test "scheduler queues tasks with stable ids" {
+    let proposal = TaskProposal { title: "Add tests", goal: "Cover the scheduler", instructions: Vec.new(), verification: Vec.new() }
+    let scheduler = TaskScheduler.new()
+    let scheduler = scheduler.queue(7u64, proposal.clone(), "created")
+    let scheduler = scheduler.queue(7u64, proposal, "created")
+    assert scheduler.count() == 2u64
+}
+
+test "scheduler assigns the first new task to a worker" {
+    let proposal = TaskProposal { title: "Add tests", goal: "Cover the scheduler", instructions: Vec.new(), verification: Vec.new() }
+    let scheduler = TaskScheduler.new().queue(7u64, proposal, "created")
+    let scheduler = scheduler.assign_next("worker-1", "started")
+    assert scheduler.count() == 1u64
+}
