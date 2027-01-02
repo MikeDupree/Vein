@@ -15,6 +15,10 @@ pub fn TaskScheduler.count(scheduler: TaskScheduler) -> u64 {
     scheduler.tasks.len()
 }
 
+pub fn TaskScheduler.next_task_id(scheduler: TaskScheduler) -> u64 {
+    scheduler.next_id
+}
+
 pub fn TaskScheduler.queue(move scheduler: TaskScheduler, project_id: u64, proposal: TaskProposal, move timestamp: str) -> TaskScheduler {
     let task = Task.from_proposal(scheduler.next_id, project_id, proposal, timestamp)
     scheduler.tasks.push(task)
@@ -33,6 +37,44 @@ pub fn TaskScheduler.assign_next(move scheduler: TaskScheduler, worker_thread_id
         } else {
             current
         }
+        updated.push(next)
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+pub fn TaskScheduler.assign_task(move scheduler: TaskScheduler, task_id: u64, worker_thread_id: str, move timestamp: str) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        let next = if task.id == task_id {
+            task.clone().assign_to_worker(worker_thread_id.clone(), timestamp.clone())
+        } else {
+            task.clone()
+        }
+        updated.push(next)
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+pub fn TaskScheduler.complete_task(move scheduler: TaskScheduler, task_id: u64, move timestamp: str, move summary: str) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        let next = if task.id == task_id {
+            task.clone().complete(timestamp.clone(), summary.clone(), Vec.new<str>())
+        } else {
+            task.clone()
+        }
+        updated.push(next)
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+pub fn TaskScheduler.fail_task(move scheduler: TaskScheduler, task_id: u64, move message: str) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        let next = if task.id == task_id { task.clone().fail(message.clone()) } else { task.clone() }
         updated.push(next)
     }
     scheduler.tasks = updated

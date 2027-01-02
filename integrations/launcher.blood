@@ -20,6 +20,7 @@ enum LaunchCommand {
     ReviewList { working_dir: str },
     Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
+    Worker { task_id: u64, provider: AgentProvider, program: str, working_dir: str, project_id: u64, title: str, goal: str },
     Stop,
 }
 
@@ -95,6 +96,16 @@ fn launch_worker(
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
+            .Worker { task_id, provider, program, working_dir, project_id, title, goal } => {
+                match provider {
+                    .Codex => run_codex_worker(task_id, program, working_dir, project_id, title, goal, output, waker, home.clone()),
+                    .Claude => {
+                        let _ = output.try_send(.WorkerError { task_id, text: "Claude workers are not available yet" })
+                        let _ = waker.wake()
+                    }
+                }
+                continue
+            }
             .Run { tool, program, args, working_dir } => {
                 if tool == .Editor || tool == .GitReview || tool == .Terminal {
                     let result = try { run_interactive_tool(program, args, working_dir, home)? } catch {

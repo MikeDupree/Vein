@@ -18,6 +18,9 @@ enum UiMsg {
     AgentError { text: str },
     AgentStatus { text: str },
     AgentSession { project_id: u64, provider: str, session_id: str },
+    WorkerStarted { task_id: u64, worker_thread_id: str },
+    WorkerCompleted { task_id: u64, summary: str },
+    WorkerError { task_id: u64, text: str },
     Pulse,
     AgentReady,
     ToolExited { tool: Tool, status: str },
@@ -742,6 +745,21 @@ fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_status = "Planner session connected"
             .Redraw
         }
+        .WorkerStarted { task_id, worker_thread_id } => {
+            s.tasks = s.tasks.assign_task(task_id, worker_thread_id, "started")
+            s.agent_status = "Worker assigned"
+            .Redraw
+        }
+        .WorkerCompleted { task_id, summary } => {
+            s.tasks = s.tasks.complete_task(task_id, "completed", summary.clone())
+            s.agent_status = "Worker completed task"
+            .Redraw
+        }
+        .WorkerError { task_id, text } => {
+            s.tasks = s.tasks.fail_task(task_id, text.clone())
+            s.agent_status = "Worker error: ${text}"
+            .Redraw
+        }
         .AgentReady => {
             s.agent_status = "Ready"
             s.agent_session_active = true
@@ -885,8 +903,14 @@ fn on_key(mut s: UiState, ev: terminal.Event, commands: std.sync.Sink<AgentComma
     if !s.agent_focused && tui.matches_chord(tui.chord('y', 0), ev) {
         let Some(proposal) = s.pending_proposal.take() else { return .None }
         let Some(project) = selected_project(s) else { return .None }
+        let task_id = s.tasks.next_task_id()
+        let provider = if project.agent_command == "claude" { AgentProvider.Claude } else { s.agents.preferred_provider() }
+        let program = if provider == AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+        let title = proposal.title.clone()
+        let goal = proposal.goal.clone()
         s.tasks = s.tasks.queue(project.id, proposal, "created")
-        s.agent_status = "Task created — worker pending"
+        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir, project_id: project.id, title, goal })
+        s.agent_status = "Task queued — starting worker"
         return .Redraw
     }
     if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
