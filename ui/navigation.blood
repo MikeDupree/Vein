@@ -112,9 +112,11 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let goal = proposal.goal.clone()
         let verification = proposal.verification.clone()
         s.tasks = s.tasks.queue(project.id, proposal, "created")
-        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal, verification, context: "" })
+        if s.app.settings.auto_start_workers {
+            let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal, verification, context: "" })
+        }
         let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
-        s.agent_status = "Task queued — starting worker"
+        s.agent_status = if s.app.settings.auto_start_workers { "Task queued — starting worker" } else { "Task created — worker pickup disabled" }
         return .Redraw
     }
     if !s.agent_focused && tui.matches_chord(tui.chord('n', 0), ev) && s.pending_proposal.is_some() {
@@ -247,6 +249,24 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
                 let _ = launch_commands.try_send(.SyncTask { task_id: task.id, provider: .GitHub, working_dir: project.working_dir, title: task.title, goal: task.goal })
                 s.tasks_dirty = true
                 s.agent_status = "Syncing task to GitHub"
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('a', 0), ev) {
+                s.app.settings.auto_start_workers = !s.app.settings.auto_start_workers
+                s.settings_dirty = true
+                s.agent_status = if s.app.settings.auto_start_workers { "Worker pickup enabled" } else { "Worker pickup disabled" }
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('r', 0), ev) {
+                let Some(task) = selected_task else { return .None }
+                if task.status != .New && task.status != .Error { return .None }
+                let Some(project) = blood_workbench.selected_project(s) else { return .None }
+                let provider = if project.agent_command == "claude" { blood_workbench.AgentProvider.Claude } else { s.agents.preferred_provider() }
+                let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+                if task.status == .Error { s.tasks = s.tasks.retry_task(task.id) }
+                let _ = launch_commands.try_send(.Worker { task_id: task.id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title: task.title, goal: task.goal, verification: task.verification, context: "" })
+                let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir, document: s.tasks.document() })
+                s.agent_status = "Starting selected task"
                 return .Redraw
             }
         }

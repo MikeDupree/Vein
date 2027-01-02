@@ -295,7 +295,7 @@ fn draw_workspace_tasks(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
     if visible == 0u64 { v.text("No tasks match this filter.", foreground: theme.muted) }
     v.text("", height: .Fill)
-    v.text("J / K  select task    [ / ]  filter statuses    S  sync to GitHub", foreground: theme.muted, dim: true)
+    v.text("J / K  select    [ / ]  filter    A  auto pickup: ${if s.app.settings.auto_start_workers { "on" } else { "off" }}    R  run    S  GitHub", foreground: theme.muted, dim: true)
 }
 
 fn overview_activity_icon(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {

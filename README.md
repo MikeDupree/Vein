@@ -62,6 +62,8 @@ Current controls:
 - `${prefix}` then `g` — review Git changes
 - `${prefix}` then `t` — open a terminal
 - `${prefix}` then `f` — finish the workspace session
+- Tasks pane `A` — toggle automatic worker pickup
+- Tasks pane `R` — run the selected task explicitly
 - `Esc` — return to the selector or quit
 - `q` — quit
 
@@ -85,9 +87,14 @@ For example, to use `~/dev/github` as the project-root autocomplete source:
   "projects": {
     "root": "~/dev"
   },
-  "command_prefix": "cmd+b"
+  "command_prefix": "cmd+b",
+  "auto_start_workers": true
 }
 ```
+
+Set `auto_start_workers` to `false` when you want to plan and approve tasks
+without starting implementation workers. Use `A` in the Tasks pane to toggle
+the gate during a session; use `R` to start one selected task deliberately.
 
 The root is read when Vein starts. In the registration screen, use `Tab` to complete from discovered entries; explicit absolute paths remain supported.
 

@@ -12,6 +12,7 @@ namespace blood_workbench
     projects: ProjectSettings = ProjectSettings { root: "" },
     agent: AgentSettings = AgentSettings { command: "" },
     command_prefix: str = "cmd+b",
+    auto_start_workers: bool = true,
 }
 
 pub fn Settings.default() -> Settings {
@@ -19,6 +20,7 @@ pub fn Settings.default() -> Settings {
         projects: ProjectSettings { root: "" },
         agent: AgentSettings { command: "" },
         command_prefix: "cmd+b",
+        auto_start_workers: true,
     }
 }
 
@@ -48,12 +50,13 @@ test "missing settings use an empty project root" {
 }
 
 test "settings round trip through JSON" {
-    let settings = Settings { projects: ProjectSettings { root: "~/dev/github" }, agent: AgentSettings { command: "codex" }, command_prefix: "ctrl+b" }
+    let settings = Settings { projects: ProjectSettings { root: "~/dev/github" }, agent: AgentSettings { command: "codex" }, command_prefix: "ctrl+b", auto_start_workers: false }
     let contents = std.json.encode(settings)
     let restored = std.json.decode<Settings>(contents)?
     assert restored.projects.root == "~/dev/github"
     assert restored.agent.command == "codex"
     assert restored.command_prefix == "ctrl+b"
+    assert !restored.auto_start_workers
 }
 
 test "malformed settings recover to safe defaults" {
