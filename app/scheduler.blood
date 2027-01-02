@@ -87,6 +87,20 @@ pub fn TaskScheduler.complete_task(move scheduler: TaskScheduler, task_id: u64, 
     scheduler
 }
 
+pub fn TaskScheduler.complete_task_with_details(move scheduler: TaskScheduler, task_id: u64, move timestamp: str, move summary: str, move files: Vec<str>, move verification: Vec<str>) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        let next = if task.id == task_id {
+            task.clone().complete_with_details(timestamp.clone(), summary.clone(), files.clone(), verification.clone())
+        } else {
+            task.clone()
+        }
+        updated.push(next)
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
 pub fn TaskScheduler.fail_task(move scheduler: TaskScheduler, task_id: u64, move message: str) -> TaskScheduler {
     let updated = Vec.new()
     for task in scheduler.tasks {

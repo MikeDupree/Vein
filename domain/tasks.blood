@@ -104,6 +104,15 @@ pub fn Task.complete(move task: Task, move timestamp: str, move summary: str, mo
     task
 }
 
+pub fn Task.complete_with_details(move task: Task, move timestamp: str, move summary: str, move files: Vec<str>, move verification: Vec<str>) -> Task {
+    task.status = .Complete
+    task.completed_at = timestamp
+    task.summary = summary
+    task.changed_files = files
+    task.verification = verification
+    task
+}
+
 pub fn Task.fail(move task: Task, move message: str) -> Task {
     task.status = .Error
     task.error = message

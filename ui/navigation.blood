@@ -86,8 +86,9 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
         let title = proposal.title.clone()
         let goal = proposal.goal.clone()
+        let verification = proposal.verification.clone()
         s.tasks = s.tasks.queue(project.id, proposal, "created")
-        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal })
+        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal, verification })
         let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
         s.agent_status = "Task queued — starting worker"
         return .Redraw

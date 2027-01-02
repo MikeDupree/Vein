@@ -19,7 +19,7 @@ pub enum UiMsg {
     AgentStatus { text: str },
     AgentSession { project_id: u64, provider: str, session_id: str },
     WorkerStarted { task_id: u64, worker_thread_id: str },
-    WorkerCompleted { task_id: u64, summary: str },
+    WorkerCompleted { task_id: u64, summary: str, changed_files: Vec<str>, verification: Vec<str> },
     WorkerError { task_id: u64, text: str },
     Pulse,
     AgentReady,

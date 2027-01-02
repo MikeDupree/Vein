@@ -328,7 +328,37 @@ fn agent_service_worker(
     }
 }
 
-fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+fn worker_changed_files(working_dir: str) -> Vec<str> needs { std.sys.Process } {
+    let command = std.sys.command("git")
+    command.cwd = working_dir.clone()
+    command.args.push("status")
+    command.args.push("--short")
+    let result = try { std.sys.Process.run(command)? } catch { std.sys.IoError { .. } => return Vec.new(), std.sys.Nonzero { .. } => return Vec.new() }
+    let files = Vec.new<str>()
+    for line in std.text.lines(result.stdout) {
+        if line.len() > 3u64 { files.push(line[3..].clone()) }
+    }
+    files
+}
+
+fn worker_verification(working_dir: str, commands: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+    let results = Vec.new<str>()
+    for command_text in commands {
+        let command = std.sys.command("sh")
+        command.cwd = working_dir.clone()
+        command.args.push("-lc")
+        command.args.push(command_text.clone())
+        let result = try { std.sys.Process.run(command)? } catch {
+            std.sys.IoError { .. } => { results.push("${command_text}: failed") ; continue },
+            std.sys.Nonzero { .. } => { results.push("${command_text}: failed") ; continue },
+        }
+        let _ = result
+        results.push("${command_text}: passed")
+    }
+    results
+}
+
+fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
     let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
         std.path.join(home, working_dir[2..].clone())
     } else {
@@ -353,6 +383,7 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
     send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
     send_codex_json(mut child, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"thread/start\",\"params\":{\"cwd\":${std.json.encode(resolved_working_dir)},\"ephemeral\":false}}")
     let thread_id = ""
+    let summary = ""
     let pending = ""
     let buffer = std.bytes.Bytes.new()
     let running = true
@@ -372,6 +403,8 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
                     let line = std.text.from_utf8_lossy(pending_bytes.view_range(0u64, at))
                     pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
                     let _ = try { handle_codex_app_line(line, output, waker)? } catch { std.json.Bad { .. } => .None }
+                    let delta = try { json_app_agent_delta(line)? } catch { std.json.Bad { .. } => .None }
+                    if delta is .Some(delta) { summary = "${summary}${delta}" }
                     if thread_id.is_empty() {
                         let next_thread = try { app_server_thread_id(line, 2)? } catch { std.json.Bad { .. } => .None }
                         let Some(next_thread) = next_thread else { continue }
@@ -382,7 +415,10 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
                         send_codex_json(mut child, message)
                         let _ = waker.wake()
                     } else if line.contains("\"method\":\"turn/completed\"") {
-                        let _ = output.try_send(.WorkerCompleted { task_id, summary: "Worker completed" })
+                        let files = worker_changed_files(resolved_working_dir.clone())
+                        let checks = worker_verification(resolved_working_dir.clone(), verification.clone())
+                        let final_summary = if summary.is_empty() { "Worker completed" } else { summary.clone() }
+                        let _ = output.try_send(.WorkerCompleted { task_id, summary: final_summary, changed_files: files, verification: checks })
                         let _ = waker.wake()
                         running = false
                     }

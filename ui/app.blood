@@ -468,8 +468,8 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_status = "Worker assigned"
             .Redraw
         }
-        .WorkerCompleted { task_id, summary } => {
-            s.tasks = s.tasks.complete_task(task_id, "completed", summary.clone())
+        .WorkerCompleted { task_id, summary, changed_files, verification } => {
+            s.tasks = s.tasks.complete_task_with_details(task_id, "completed", summary.clone(), changed_files.clone(), verification.clone())
             s.agent_status = "Worker completed task"
             .Redraw
         }
