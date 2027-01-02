@@ -58,8 +58,17 @@ Current controls:
 - `Enter` — open the selected project
 - `a` — add a project
 - `r` — remove the selected project from the registry
+- `${prefix}` then `e` — open the editor
+- `${prefix}` then `g` — review Git changes
+- `${prefix}` then `t` — open a terminal
+- `${prefix}` then `f` — finish the workspace session
 - `Esc` — return to the selector or quit
 - `q` — quit
+
+Workspace tool actions use a prefix so navigation keys cannot accidentally launch a
+terminal or editor. The default prefix is `Cmd+B`; configure it in `vein.json` as
+`"command_prefix": "cmd+b"`. The supported values are `cmd+b`, `super+b`,
+`ctrl+b`, `alt+b`, and `meta+b`.
 
 ## Configuration
 
@@ -75,7 +84,8 @@ For example, to use `~/dev/github` as the project-root autocomplete source:
 {
   "projects": {
     "root": "~/dev"
-  }
+  },
+  "command_prefix": "cmd+b"
 }
 ```
 

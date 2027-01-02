@@ -8,6 +8,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         mode: .Selector,
         workspace_pane: .Sidebar,
         workspace_mode: .Navigate,
+        command_prefix_pending: false,
         path_input: tui.TextInputState.single_line(),
         picker_active: false,
         picker_path: "",
@@ -313,7 +314,7 @@ fn draw_workspace(mut s: UiState, mut v: tui.View<UiMsg>) {
                 .SessionSummary { .. } => draw_summary(mut s, mut v),
             }
         }
-        vein_bar(mut v, "actions", "H/L or Tab panes   J/K projects or results   Enter focus   G changes   T terminal", if s.agent_status.is_empty() { "${icon_idle()} Ready" } else { "${icon_active()} ${s.agent_status}" }, false)
+        vein_bar(mut v, "actions", "H/L or Tab panes   J/K projects or results   Enter focus   ${command_prefix_label(s)} prefix", if s.agent_status.is_empty() { "${icon_idle()} Ready" } else { "${icon_active()} ${s.agent_status}" }, false)
     }
 }
 
@@ -666,6 +667,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         mode: if agents.ready() { .Selector } else { .Setup },
         workspace_pane: .Sidebar,
         workspace_mode: .Navigate,
+        command_prefix_pending: false,
         path_input: tui.TextInputState.single_line(),
         picker_active: false,
         picker_path: "",

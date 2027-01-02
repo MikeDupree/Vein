@@ -63,6 +63,7 @@ pub struct UiState {
     mode: UiMode,
     workspace_pane: WorkspacePane,
     workspace_mode: WorkspaceMode,
+    command_prefix_pending: bool,
     path_input: tui.TextInputState,
     picker_active: bool,
     picker_path: str,

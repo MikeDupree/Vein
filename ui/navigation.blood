@@ -11,6 +11,30 @@ pub fn send_agent_key(commands: std.sync.Sink<blood_workbench.AgentCommand>, ev:
     let _ = commands.try_send(.Input { text })
 }
 
+fn command_prefix_matches(s: blood_workbench.UiState, ev: terminal.Event) -> bool {
+    let prefix = s.app.settings.command_prefix
+    if prefix == "cmd+b" || prefix == "super+b" {
+        return tui.matches_chord(tui.chord('b', terminal.MOD_SUPER), ev)
+    }
+    if prefix == "ctrl+b" {
+        return tui.matches_chord(tui.chord('b', terminal.MOD_CTRL), ev)
+    }
+    if prefix == "alt+b" {
+        return tui.matches_chord(tui.chord('b', terminal.MOD_ALT), ev)
+    }
+    if prefix == "meta+b" {
+        return tui.matches_chord(tui.chord('b', terminal.MOD_META), ev)
+    }
+    false
+}
+
+fn command_prefix_label(s: blood_workbench.UiState) -> str {
+    if s.app.settings.command_prefix == "ctrl+b" { "Ctrl+B" }
+    else if s.app.settings.command_prefix == "alt+b" { "Alt+B" }
+    else if s.app.settings.command_prefix == "meta+b" { "Meta+B" }
+    else { "Cmd+B" }
+}
+
 pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.sync.Sink<blood_workbench.AgentCommand>, setup_commands: std.sync.Sink<blood_workbench.SetupCommand>, agent_commands: std.sync.Sink<blood_workbench.AgentServiceCommand>, launch_commands: std.sync.Sink<blood_workbench.LaunchCommand>) -> tui.Action {
     if s.mode == .Setup {
         if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
@@ -97,6 +121,47 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         s.pending_proposal = .None
         s.agent_status = "Task proposal rejected"
         return .Redraw
+    }
+    if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
+        if s.command_prefix_pending {
+            if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
+                s.command_prefix_pending = false
+                s.agent_status = "Ready"
+                return .Redraw
+            }
+            s.command_prefix_pending = false
+            let Some(project) = blood_workbench.selected_project(s) else { return .None }
+            if tui.matches_chord(tui.chord('e', 0), ev) {
+                s.pending_tool = .Some(blood_workbench.LaunchCommand.Run { tool: .Editor, program: project.editor_command, args: Vec.new(), working_dir: project.working_dir })
+                s.agent_status = "Launching editor"
+                return .Quit
+            }
+            if tui.matches_chord(tui.chord('t', 0), ev) {
+                s.pending_tool = .Some(blood_workbench.LaunchCommand.Run { tool: .Terminal, program: "/bin/sh", args: Vec.new(), working_dir: project.working_dir })
+                s.agent_status = "Launching terminal"
+                return .Quit
+            }
+            if tui.matches_chord(tui.chord('g', 0), ev) {
+                s.review_active = true
+                s.review_picker = true
+                s.review_selected = 0
+                s.review_status = "Loading recent commits"
+                let _ = launch_commands.try_send(.ReviewList { working_dir: project.working_dir })
+                return .Redraw
+            }
+            if tui.matches_chord(tui.chord('f', 0), ev) {
+                s.summary_input.clear()
+                s.app = s.app.dispatch(.EndSession)
+                return .Redraw
+            }
+            s.agent_status = "Prefix cancelled"
+            return .Redraw
+        }
+        if command_prefix_matches(s, ev) {
+            s.command_prefix_pending = true
+            s.agent_status = "${command_prefix_label(s)} then E editor · G changes · T terminal · F finish"
+            return .Redraw
+        }
     }
     if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
         if tui.matches_chord(tui.chord('h', 0), ev) {
@@ -312,11 +377,6 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
     if tui.matches_chord(tui.chord('q', 0), ev) {
         return .Quit
     }
-    if overview && tui.matches_chord(tui.chord('f', 0), ev) {
-        s.summary_input.clear()
-        s.app = s.app.dispatch(.EndSession)
-        return .Redraw
-    }
     if tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
         return if overview { blood_workbench.update(mut s, .Back) } else { .Quit }
     }
@@ -380,27 +440,6 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
             s.agent_status = "Cancelling worker"
             return .Redraw
-        }
-        if tui.matches_chord(tui.chord('g', 0), ev) {
-            s.review_active = true
-            s.review_picker = true
-            s.review_selected = 0
-            s.review_status = "Loading recent commits"
-            let _ = launch_commands.try_send(.ReviewList { working_dir: project.working_dir })
-            return .Redraw
-        }
-        let launch: Option<blood_workbench.LaunchCommand> = if tui.matches_chord(tui.chord('e', 0), ev) {
-            std.Option.Some(blood_workbench.LaunchCommand.Run { tool: .Editor, program: project.editor_command, args: Vec.new(), working_dir: project.working_dir })
-        } else if tui.matches_chord(tui.chord('t', 0), ev) {
-            std.Option.Some(blood_workbench.LaunchCommand.Run { tool: .Terminal, program: "/bin/sh", args: Vec.new(), working_dir: project.working_dir })
-        } else { .None }
-        match launch {
-            .Some(command) => {
-                s.pending_tool = .Some(command)
-                s.agent_status = "Launching tool"
-                return .Quit
-            }
-            .None => (),
         }
     }
     if ev is terminal.Event.Resize { rows, cols, .. } {
