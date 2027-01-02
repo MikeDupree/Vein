@@ -299,7 +299,7 @@ fn vein_bar<Msg>(mut v: tui.View<Msg>, key: str, left: str, right: str, pulse: b
 
 fn draw_workspace_sidebar(mut s: UiState, mut v: tui.View<UiMsg>) {
     let theme = vein_theme()
-    vein_panel(mut v, "workspace-sidebar", "${icon_project()} PROJECTS", tui.Box { width: .fixed(28), height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Sidebar, s.workspace_pane, s.pulse) }) { v =>
+    vein_panel(mut v, "workspace-sidebar", "${icon_project()} PROJECTS", tui.Box { width: .fixed(28), height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Sidebar, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) }) { v =>
         if s.app.registry_len() == 0 {
             v.text("No projects registered.", foreground: theme.muted)
             v.text("A  add project", foreground: theme.muted, dim: true)
@@ -370,6 +370,10 @@ fn vein_pulse_color(theme: VeinTheme, pulse: bool) -> ui.tokens.PackedColor {
 
 fn workspace_pane_border(theme: VeinTheme, pane: WorkspacePane, selected: WorkspacePane, pulse: bool) -> ui.tokens.PackedColor {
     if pane == selected { vein_pulse_color(theme, pulse) } else { theme.border }
+}
+
+fn workspace_border_pulse(mode: WorkspaceMode, pulse: bool) -> bool {
+    mode == .Navigate && pulse
 }
 
 fn planner_response_is_prompt(response: str) -> bool {
@@ -455,11 +459,11 @@ fn draw_workspace_main(mut s: UiState, mut v: tui.View<UiMsg>) {
         draw_workspace_header(mut s, mut v)
         v.divider(foreground: theme.border)
         v.col(width: .Fill, height: .Fill) { v =>
-            vein_panel(mut v, "workspace-results", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, s.pulse) }) { v => draw_workspace_results(mut s, mut v) }
+            vein_panel(mut v, "workspace-results", "", tui.Box { width: .Fill, height: .Fill, border: .Single, border_color: workspace_pane_border(theme, .Results, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) }) { v => draw_workspace_results(mut s, mut v) }
             vein_panel(mut v, "workspace-prompt", "", tui.Box {
                 width: .Fill,
                 height: .Hug,
-                border_color: if s.agent_focused { theme.blood } else { workspace_pane_border(theme, .Prompt, s.workspace_pane, s.pulse) },
+                border_color: if s.agent_focused { theme.blood } else { workspace_pane_border(theme, .Prompt, s.workspace_pane, workspace_border_pulse(s.workspace_mode, s.pulse)) },
                 border: .Single,
             }) { v => draw_workspace_prompt(mut s, mut v) }
         }
@@ -1396,6 +1400,8 @@ test "selected workspace pane owns the pulse accent" {
     assert workspace_pane_border(theme, .Results, .Results, false) == theme.blood
     assert workspace_pane_border(theme, .Results, .Results, true) == theme.selection
     assert workspace_pane_border(theme, .Prompt, .Results, true) == theme.border
+    assert workspace_border_pulse(.Navigate, true)
+    assert !workspace_border_pulse(.Focused, true)
 }
 
 test "workspace overview exposes compact activity and git counts" {
