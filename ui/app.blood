@@ -41,6 +41,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         settings_dirty: false,
         dirty: false,
         tasks_dirty: false,
+        pending_task_id: .None,
     }
 }
 
@@ -482,6 +483,14 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_status = "Worker error: ${text}"
             .Redraw
         }
+        .WorkerQuestion { task_id, question } => {
+            s.tasks = s.tasks.pending_task(task_id, question.clone())
+            s.pending_task_id = .Some(task_id)
+            s.tasks_dirty = true
+            s.agent_responses.push("Worker question: ${question}")
+            s.agent_status = "Worker needs an answer"
+            .Redraw
+        }
         .AgentReady => {
             s.agent_status = "Ready"
             s.agent_session_active = true
@@ -690,6 +699,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         settings_dirty: false,
         dirty: false,
         tasks_dirty: false,
+        pending_task_id: .None,
     }
     let status = 1i32
     loop {

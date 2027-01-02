@@ -23,7 +23,7 @@ pub enum LaunchCommand {
     ReviewList { working_dir: str },
     Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
-    Worker { task_id: u64, provider: AgentProvider, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str> },
+    Worker { task_id: u64, provider: AgentProvider, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, context: str },
     Stop,
 }
 
@@ -99,10 +99,10 @@ fn launch_worker(
     loop {
         let command = try { commands.recv()? } catch { std.sync.ChannelClosed {} => return }
         match command {
-            .Worker { task_id, provider, program, working_dir, project_id, title, goal, verification } => {
+            .Worker { task_id, provider, program, working_dir, project_id, title, goal, verification, context } => {
                 match provider {
-                    .Codex => run_codex_worker(task_id, program, working_dir, project_id, title, goal, verification, output, waker, home.clone()),
-                    .Claude => run_claude_worker(task_id, program, working_dir, project_id, title, goal, verification, output, waker, home.clone()),
+                    .Codex => run_codex_worker(task_id, program, working_dir, project_id, title, goal, verification, context, output, waker, home.clone()),
+                    .Claude => run_claude_worker(task_id, program, working_dir, project_id, title, goal, verification, context, output, waker, home.clone()),
                 }
                 continue
             }

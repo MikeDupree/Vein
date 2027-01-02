@@ -88,7 +88,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let goal = proposal.goal.clone()
         let verification = proposal.verification.clone()
         s.tasks = s.tasks.queue(project.id, proposal, "created")
-        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal, verification })
+        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal, verification, context: "" })
         let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
         s.agent_status = "Task queued — starting worker"
         return .Redraw
@@ -164,6 +164,20 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) {
             let prompt = s.agent_prompt.text()
             if prompt.is_empty() { return .None }
+            if s.pending_task_id is .Some(task_id) {
+                let Some(task) = s.tasks.get(task_id) else { return .None }
+                let Some(project) = blood_workbench.selected_project(s) else { return .None }
+                let provider = if project.agent_command == "claude" { blood_workbench.AgentProvider.Claude } else { s.agents.preferred_provider() }
+                let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
+                s.tasks = s.tasks.retry_task(task_id)
+                let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title: task.title, goal: task.goal, verification: task.verification, context: prompt.clone() })
+                let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
+                s.pending_task_id = .None
+                s.agent_responses.push("> ${prompt}")
+                s.agent_prompt.clear()
+                s.agent_status = "Resuming worker"
+                return .Redraw
+            }
             let _ = agent_commands.try_send(.Prompt { text: prompt.clone() })
             s.agent_responses.push("> ${prompt}")
             s.agent_streaming = false
@@ -354,7 +368,7 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
             let provider = if project.agent_command == "claude" { blood_workbench.AgentProvider.Claude } else { s.agents.preferred_provider() }
             let program = if provider == blood_workbench.AgentProvider.Claude && !s.agents.claude_path.is_empty() { s.agents.claude_path.clone() } else { s.agents.preferred_path() }
             s.tasks = s.tasks.retry_task(task_id)
-            let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title: task.title, goal: task.goal, verification: task.verification })
+            let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title: task.title, goal: task.goal, verification: task.verification, context: "" })
             let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
             s.agent_status = "Retrying task"
             return .Redraw

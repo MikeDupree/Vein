@@ -21,6 +21,7 @@ pub enum UiMsg {
     WorkerStarted { task_id: u64, worker_thread_id: str },
     WorkerCompleted { task_id: u64, summary: str, changed_files: Vec<str>, verification: Vec<str> },
     WorkerError { task_id: u64, text: str },
+    WorkerQuestion { task_id: u64, question: str },
     Pulse,
     AgentReady,
     ToolExited { tool: Tool, status: str },
@@ -95,6 +96,7 @@ pub struct UiState {
     settings_dirty: bool,
     dirty: bool,
     tasks_dirty: bool,
+    pending_task_id: Option<u64>,
 }
 
 pub fn selected_project(s: UiState) -> Option<Project> {

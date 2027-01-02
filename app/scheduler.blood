@@ -49,6 +49,22 @@ pub fn TaskScheduler.running_for_project(scheduler: TaskScheduler, project_id: u
     .None
 }
 
+pub fn TaskScheduler.get(scheduler: TaskScheduler, task_id: u64) -> Option<Task> {
+    for task in scheduler.tasks {
+        if task.id == task_id { return .Some(task.clone()) }
+    }
+    .None
+}
+
+pub fn TaskScheduler.pending_task(move scheduler: TaskScheduler, task_id: u64, move question: str) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        updated.push(if task.id == task_id { task.clone().pending(question.clone()) } else { task.clone() })
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
 pub fn TaskScheduler.retry_task(move scheduler: TaskScheduler, task_id: u64) -> TaskScheduler {
     let updated = Vec.new()
     for task in scheduler.tasks {
