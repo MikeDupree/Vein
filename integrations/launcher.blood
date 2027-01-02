@@ -17,6 +17,8 @@ pub enum LaunchCommand {
     Run { tool: Tool, program: str, args: Vec<str>, working_dir: str },
     GitStatus { working_dir: str },
     LoadContext { project_dir: str },
+    LoadTasks { project_dir: str },
+    SaveTasks { project_dir: str, document: TaskDocument },
     ReviewList { working_dir: str },
     Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
@@ -105,6 +107,22 @@ fn launch_worker(
                     }
                 }
                 continue
+            }
+            .LoadTasks { project_dir } => {
+                let document = try { load_tasks_or_empty(project_dir)? } catch {
+                    std.sys.IoError { .. } => TaskDocument.new(),
+                    std.NotFound { .. } => TaskDocument.new(),
+                    std.Malformed { .. } => TaskDocument.new(),
+                    std.json.Bad { .. } => TaskDocument.new(),
+                }
+                let _ = output.try_send(.TasksLoaded { document })
+                let _ = waker.wake()
+            }
+            .SaveTasks { project_dir, document } => {
+                let _ = try { save_tasks(project_dir, document)? } catch {
+                    std.sys.IoError { .. } => (),
+                    std.NotFound { .. } => (),
+                }
             }
             .Run { tool, program, args, working_dir } => {
                 if tool == .Editor || tool == .GitReview || tool == .Terminal {

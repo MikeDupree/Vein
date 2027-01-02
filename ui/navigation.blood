@@ -87,7 +87,8 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let title = proposal.title.clone()
         let goal = proposal.goal.clone()
         s.tasks = s.tasks.queue(project.id, proposal, "created")
-        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir, project_id: project.id, title, goal })
+        let _ = launch_commands.try_send(.Worker { task_id, provider, program, working_dir: project.working_dir.clone(), project_id: project.id, title, goal })
+        let _ = launch_commands.try_send(.SaveTasks { project_dir: project.working_dir.clone(), document: s.tasks.document() })
         s.agent_status = "Task queued — starting worker"
         return .Redraw
     }
@@ -318,6 +319,8 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let Some(project) = blood_workbench.selected_project(s) else { return .None }
         let _ = launch_commands.try_send(.GitStatus { working_dir: project.working_dir.clone() })
         let _ = launch_commands.try_send(.LoadContext { project_dir: project.working_dir })
+        let Some(project) = blood_workbench.selected_project(s) else { return .None }
+        let _ = launch_commands.try_send(.LoadTasks { project_dir: project.working_dir })
         return blood_workbench.update(mut s, .Open)
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Sidebar {

@@ -1,0 +1,23 @@
+namespace blood_workbench
+
+fn task_directory(project_dir: str) -> str {
+    std.path.join(project_dir, ".blood-workbench")
+}
+
+pub fn task_document_path(project_dir: str) -> str {
+    std.path.join(task_directory(project_dir), "tasks.json")
+}
+
+pub fn load_tasks_or_empty(project_dir: str) -> TaskDocument needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound, std.Malformed, std.json.Bad } {
+    let path = task_document_path(project_dir)
+    if std.sys.Fs.exists(path)? { decode_tasks(std.sys.Fs.read_text(path)?)? } else { TaskDocument.new() }
+}
+
+pub fn save_tasks(project_dir: str, document: TaskDocument) needs { std.sys.Fs } fails { std.sys.IoError, std.NotFound } {
+    std.sys.Fs.make_dir_all(task_directory(project_dir))?
+    std.sys.write_text(task_document_path(project_dir), encode_tasks(document))?
+}
+
+test "task storage stays project local" {
+    assert task_document_path("/tmp/demo") == "/tmp/demo/.blood-workbench/tasks.json"
+}

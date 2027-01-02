@@ -1,0 +1,102 @@
+namespace blood_workbench
+
+@derive(Eq, Show)
+pub enum UiMsg {
+    Up,
+    Down,
+    Open,
+    Add,
+    Remove,
+    Save,
+    Complete,
+    Back,
+    AgentOutput { text: str },
+    AgentExited { status: str },
+    AgentScan { agents: AgentAvailability },
+    DirectoryScan { path: str, suggestions: Vec<str> },
+    AgentResponse { text: str },
+    AgentError { text: str },
+    AgentStatus { text: str },
+    AgentSession { project_id: u64, provider: str, session_id: str },
+    WorkerStarted { task_id: u64, worker_thread_id: str },
+    WorkerCompleted { task_id: u64, summary: str },
+    WorkerError { task_id: u64, text: str },
+    Pulse,
+    AgentReady,
+    ToolExited { tool: Tool, status: str },
+    ToolError { tool: Tool, text: str },
+    ReviewCommits { commits: Vec<ReviewCommit> },
+    ReviewLoaded { text: str },
+    ReviewError { text: str },
+    GitStatus { status: ProjectStatus, diagnostic: str },
+    ContextLoaded { text: str },
+    TasksLoaded { document: TaskDocument },
+    SessionSaved,
+    SessionError { text: str },
+    Quit,
+}
+
+@derive(Copy, Eq, Show)
+pub enum UiMode {
+    Setup,
+    Selector,
+    Registering,
+}
+
+@derive(Copy, Eq, Show)
+pub enum WorkspacePane {
+    Sidebar,
+    Results,
+    Prompt,
+}
+
+@derive(Copy, Eq, Show)
+pub enum WorkspaceMode {
+    Navigate,
+    Focused,
+}
+
+pub struct UiState {
+    app: AppController,
+    selected: u64,
+    mode: UiMode,
+    workspace_pane: WorkspacePane,
+    workspace_mode: WorkspaceMode,
+    path_input: tui.TextInputState,
+    picker_active: bool,
+    picker_path: str,
+    suggestion_index: u64,
+    agent_terminal: AgentTerminal,
+    agent_focused: bool,
+    agent_started: bool,
+    agent_session_active: bool,
+    pulse: bool,
+    agent_output_follow: bool,
+    agent_output_scroll: u32,
+    agent_status: str,
+    agent_prompt: tui.TextInputState,
+    agent_responses: Vec<str>,
+    agent_streaming: bool,
+    project_status: ProjectStatus,
+    git_diagnostic: str,
+    summary_input: tui.TextInputState,
+    session_context: str,
+    agents: AgentAvailability,
+    pending_tool: Option<LaunchCommand>,
+    review_active: bool,
+    review_picker: bool,
+    review_commits: Vec<ReviewCommit>,
+    review_selected: u64,
+    review_scroll: u64,
+    review_surface: ReviewSurface,
+    review_status: str,
+    tasks: TaskScheduler,
+    pending_proposal: Option<TaskProposal>,
+    settings_dirty: bool,
+    dirty: bool,
+}
+
+pub fn selected_project(s: UiState) -> Option<Project> {
+    let Some(project) = s.app.registry.get(s.selected) else { return .None }
+    .Some(project)
+}

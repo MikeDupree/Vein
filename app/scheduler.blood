@@ -19,6 +19,22 @@ pub fn TaskScheduler.next_task_id(scheduler: TaskScheduler) -> u64 {
     scheduler.next_id
 }
 
+pub fn TaskScheduler.from_document(move document: TaskDocument) -> TaskScheduler {
+    TaskScheduler { tasks: document.tasks, next_id: document.next_id }
+}
+
+pub fn TaskScheduler.document(scheduler: TaskScheduler) -> TaskDocument {
+    TaskDocument { schema_version: 2u64, tasks: scheduler.tasks.clone(), next_id: scheduler.next_id }
+}
+
+pub fn TaskScheduler.for_project(scheduler: TaskScheduler, project_id: u64) -> Vec<Task> {
+    let tasks = Vec.new<Task>()
+    for task in scheduler.tasks {
+        if task.project_id == project_id { tasks.push(task.clone()) }
+    }
+    tasks
+}
+
 pub fn TaskScheduler.queue(move scheduler: TaskScheduler, project_id: u64, proposal: TaskProposal, move timestamp: str) -> TaskScheduler {
     let task = Task.from_proposal(scheduler.next_id, project_id, proposal, timestamp)
     scheduler.tasks.push(task)
