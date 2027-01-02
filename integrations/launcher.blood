@@ -101,10 +101,7 @@ fn launch_worker(
             .Worker { task_id, provider, program, working_dir, project_id, title, goal, verification } => {
                 match provider {
                     .Codex => run_codex_worker(task_id, program, working_dir, project_id, title, goal, verification, output, waker, home.clone()),
-                    .Claude => {
-                        let _ = output.try_send(.WorkerError { task_id, text: "Claude workers are not available yet" })
-                        let _ = waker.wake()
-                    }
+                    .Claude => run_claude_worker(task_id, program, working_dir, project_id, title, goal, verification, output, waker, home.clone()),
                 }
                 continue
             }

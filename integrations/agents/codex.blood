@@ -439,6 +439,89 @@ fn run_codex_worker(task_id: u64, program: str, working_dir: str, project_id: u6
     let _ = project_id
 }
 
+fn run_claude_worker(task_id: u64, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, output: std.sync.Sink<UiMsg>, waker: terminal.Waker, home: str) needs { std.sys.Process, terminal.TermWakeSys } {
+    let resolved_working_dir = if working_dir.starts_with("~/") && !home.is_empty() {
+        std.path.join(home, working_dir[2..].clone())
+    } else {
+        working_dir
+    }
+    let command = std.sys.command(program)
+    command.cwd = resolved_working_dir.clone()
+    command.args.push("--permission-mode")
+    command.args.push("acceptEdits")
+    command.args.push("-p")
+    command.args.push("--input-format")
+    command.args.push("stream-json")
+    command.args.push("--output-format")
+    command.args.push("stream-json")
+    command.args.push("--verbose")
+    command.args.push("--include-partial-messages")
+    let child = try { std.sys.spawn_io(command, std.sys.SpawnOptions.piped())? } catch {
+        std.sys.IoError { .. } => {
+            let _ = output.try_send(.WorkerError { task_id, text: "Could not start Claude worker" })
+            let _ = waker.wake()
+            return
+        }
+    }
+    let prompt = "Implement the approved Vein task. Title: ${title}\nGoal: ${goal}\nWork directly in the project, make the required changes, run the requested verification, and report what changed."
+    send_codex_json(mut child, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${std.json.encode(prompt)}}}")
+    let summary = ""
+    let started = false
+    let pending = ""
+    let buffer = std.bytes.Bytes.new()
+    let running = true
+    while running {
+        let read_result = try { child.read_stdout_within(mut buffer, 20_000_000u64)? } catch { std.sys.IoError { .. } => 0u64 }
+        if read_result > 0u64 {
+            let chunk = std.text.from_utf8_lossy(buffer.view_of())
+            buffer.clear()
+            pending = "${pending}${chunk}"
+            let keep_reading = true
+            while keep_reading {
+                let pending_bytes = std.bytes.of_str(pending.clone())
+                let at = std.bytes.find_byte(pending_bytes.view_of(), 0u64, pending_bytes.len(), '\n')
+                if at == pending_bytes.len() {
+                    keep_reading = false
+                } else {
+                    let line = std.text.from_utf8_lossy(pending_bytes.view_range(0u64, at))
+                    pending = std.text.from_utf8_lossy(pending_bytes.view_range(at + 1u64, pending_bytes.len()))
+                    let next_session = try { json_claude_session_id(line)? } catch { std.json.Bad { .. } => .None }
+                    if !started && next_session is .Some(next_session) {
+                        let _ = output.try_send(.WorkerStarted { task_id, worker_thread_id: next_session })
+                        let _ = waker.wake()
+                        started = true
+                    }
+                    let delta = try { json_claude_delta(line)? } catch { std.json.Bad { .. } => .None }
+                    if delta is .Some(delta) && !delta.is_empty() {
+                        summary = "${summary}${delta}"
+                        let _ = output.try_send(.AgentResponse { text: delta })
+                        let _ = waker.wake()
+                    }
+                    if line.contains("\"type\":\"result\"") || line.contains("\"type\":\"message_stop\"") {
+                        let files = worker_changed_files(resolved_working_dir.clone())
+                        let checks = worker_verification(resolved_working_dir.clone(), verification.clone())
+                        let final_summary = if summary.is_empty() { "Worker completed" } else { summary.clone() }
+                        let _ = output.try_send(.WorkerCompleted { task_id, summary: final_summary, changed_files: files, verification: checks })
+                        let _ = waker.wake()
+                        running = false
+                    }
+                }
+            }
+        } else {
+            let exited = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+            if exited is .Some {
+                if running {
+                    let _ = output.try_send(.WorkerError { task_id, text: "Claude worker exited before completion" })
+                    let _ = waker.wake()
+                }
+                running = false
+            }
+        }
+    }
+    let _ = child.abort()
+    let _ = project_id
+}
+
 test "native JSONL parser extracts only agent messages" {
     let text = json_agent_text("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"hello from codex\"}}")?
     assert text == .Some("hello from codex")
