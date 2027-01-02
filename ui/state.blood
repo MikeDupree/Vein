@@ -93,6 +93,7 @@ pub struct UiState {
     agent_prompt: tui.TextInputState,
     agent_responses: Vec<str>,
     agent_streaming: bool,
+    planner_turn_active: bool,
     project_status: ProjectStatus,
     git_diagnostic: str,
     summary_input: tui.TextInputState,

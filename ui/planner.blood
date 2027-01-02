@@ -15,6 +15,10 @@ fn draw_workspace_results(mut s: UiState, mut v: tui.View<UiMsg>) {
     let max_scroll = planner_output_max_scroll(s.agent_responses.clone(), content_width, viewport)
     let manual_scroll = if s.agent_output_scroll < max_scroll { s.agent_output_scroll } else { max_scroll }
     let follow_scroll = if s.agent_output_follow { max_scroll } else if max_scroll > manual_scroll { max_scroll - manual_scroll } else { 0u32 }
+    match s.pending_proposal {
+        .Some(proposal) => v.text("${icon_context()} TASK PROPOSAL READY: ${proposal.title}    Y create task    N reject", foreground: theme.selection, bold: true),
+        .None => (),
+    }
     v.scroll("workspace-results-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: follow_scroll, scrollbar: true }) { v =>
         for response in s.agent_responses {
             v.text(response, width: .Fill, wrap: true, foreground: if planner_response_is_prompt(response) { theme.blood } else { theme.text })

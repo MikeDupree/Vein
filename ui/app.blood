@@ -26,6 +26,7 @@ priv fn test_ui_state(move app: AppController) -> UiState {
         agent_prompt: tui.TextInputState.multiline(),
         agent_responses: Vec.new(),
         agent_streaming: false,
+        planner_turn_active: false,
         project_status: ProjectStatus.unknown(),
         git_diagnostic: "",
         summary_input: tui.TextInputState.single_line(),
@@ -515,6 +516,7 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_responses.push("Error: ${text}")
             s.agent_session_active = false
             s.agent_streaming = false
+            s.planner_turn_active = false
             s.agent_status = "Agent error"
             .Redraw
         }
@@ -569,6 +571,7 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.agent_status = "Ready"
             s.agent_session_active = true
             s.agent_streaming = false
+            s.planner_turn_active = false
             if s.agent_responses.len() > 0 {
                 let Some(response) = s.agent_responses.get_cloned(s.agent_responses.len() - 1u64) else { return .Redraw }
                 let proposal = try { extract_task_proposal(response)? } catch { std.json.Bad { .. } => .None }
@@ -754,6 +757,7 @@ pub fn run_tui(move app: AppController) -> u8 needs { std.sys.Env, std.sys.Fs, s
         agent_prompt: tui.TextInputState.multiline(),
         agent_responses: Vec.new(),
         agent_streaming: false,
+        planner_turn_active: false,
         project_status: ProjectStatus.unknown(),
         git_diagnostic: "",
         summary_input: tui.TextInputState.single_line(),
