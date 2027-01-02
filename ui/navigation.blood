@@ -36,6 +36,13 @@ fn command_prefix_label(s: blood_workbench.UiState) -> str {
 }
 
 pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.sync.Sink<blood_workbench.AgentCommand>, setup_commands: std.sync.Sink<blood_workbench.SetupCommand>, agent_commands: std.sync.Sink<blood_workbench.AgentServiceCommand>, launch_commands: std.sync.Sink<blood_workbench.LaunchCommand>) -> tui.Action {
+    if s.mode == .Splash {
+        if tui.matches_chord(tui.chord('S', 0), ev) {
+            s.mode = if s.agents.ready() { .Selector } else { .Setup }
+            return .Redraw
+        }
+        return .None
+    }
     if s.mode == .Setup {
         if tui.matches_chord(tui.chord('q', 0), ev) || tui.matches_chord(tui.chord(terminal.KEY_ESCAPE, 0), ev) {
             return .Quit
@@ -166,6 +173,10 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         }
     }
     if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
+        if tui.matches_chord(tui.chord('t', 0), ev) {
+            s.workspace_pane = .Tasks
+            return .Redraw
+        }
         if tui.matches_chord(tui.chord(terminal.KEY_TAB, terminal.MOD_SHIFT), ev) {
             s.workspace_pane = match s.workspace_pane {
                 .Sidebar => .Prompt,
