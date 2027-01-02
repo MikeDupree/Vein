@@ -361,6 +361,8 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
         .Open => {
             let Some(project) = selected_project(s) else { return .None }
             s.app = s.app.dispatch(.SelectProject { project_id: project.id })
+            s.workspace_pane = .Prompt
+            s.workspace_mode = .Navigate
             .Redraw
         }
         .Add => {
@@ -1177,6 +1179,7 @@ test "selector keyboard actions open and return from overview" {
     let action = update(mut state, .Open)
     assert action == .Redraw
     assert state.app.state() == .ProjectOverview { project_id: 1 }
+    assert state.workspace_pane == .Prompt
     let action = update(mut state, .Back)
     assert action == .Redraw
     assert state.app.state() == .ProjectSelector

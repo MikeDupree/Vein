@@ -164,6 +164,22 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         }
     }
     if s.workspace_mode == .Navigate && s.app.state() is .ProjectOverview {
+        if tui.matches_chord(tui.chord(terminal.KEY_TAB, terminal.MOD_SHIFT), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Sidebar => .Prompt,
+                .Results => .Sidebar,
+                .Prompt => .Results,
+            }
+            return .Redraw
+        }
+        if tui.matches_chord(tui.chord(terminal.KEY_TAB, 0), ev) {
+            s.workspace_pane = match s.workspace_pane {
+                .Sidebar => .Results,
+                .Results => .Prompt,
+                .Prompt => .Sidebar,
+            }
+            return .Redraw
+        }
         if tui.matches_chord(tui.chord('h', 0), ev) {
             s.workspace_pane = match s.workspace_pane {
                 .Sidebar => .Sidebar,
@@ -396,10 +412,13 @@ pub fn on_key(mut s: blood_workbench.UiState, ev: terminal.Event, commands: std.
         let _ = launch_commands.try_send(.LoadContext { project_dir: project.working_dir })
         let Some(project) = blood_workbench.selected_project(s) else { return .None }
         let _ = launch_commands.try_send(.LoadTasks { project_dir: project.working_dir })
+        s.workspace_pane = .Prompt
+        s.workspace_mode = .Navigate
         return blood_workbench.update(mut s, .Open)
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Sidebar {
-        return blood_workbench.update(mut s, .Open)
+        s.workspace_pane = .Prompt
+        return .Redraw
     }
     if tui.matches_chord(tui.chord(terminal.KEY_ENTER, 0), ev) && overview && s.workspace_pane == .Results {
         s.workspace_mode = .Focused
