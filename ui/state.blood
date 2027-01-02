@@ -22,6 +22,7 @@ pub enum UiMsg {
     WorkerCompleted { task_id: u64, summary: str, changed_files: Vec<str>, verification: Vec<str> },
     WorkerError { task_id: u64, text: str },
     WorkerQuestion { task_id: u64, question: str },
+    TaskSyncUpdated { task_id: u64, provider: TaskSyncProvider, sync_id: str, status: str },
     Pulse,
     AgentReady,
     ToolExited { tool: Tool, status: str },

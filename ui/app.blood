@@ -295,7 +295,7 @@ fn draw_workspace_tasks(mut s: UiState, mut v: tui.View<UiMsg>) {
     }
     if visible == 0u64 { v.text("No tasks match this filter.", foreground: theme.muted) }
     v.text("", height: .Fill)
-    v.text("J / K  select task    [ / ]  filter statuses", foreground: theme.muted, dim: true)
+    v.text("J / K  select task    [ / ]  filter statuses    S  sync to GitHub", foreground: theme.muted, dim: true)
 }
 
 fn overview_activity_icon(agent_focused: bool, agent_streaming: bool, reviewing: bool) -> str {
@@ -557,6 +557,12 @@ pub fn update(mut s: UiState, msg: UiMsg) -> tui.Action {
             s.tasks_dirty = true
             s.agent_responses.push("Worker question: ${question}")
             s.agent_status = "Worker needs an answer"
+            .Redraw
+        }
+        .TaskSyncUpdated { task_id, provider, sync_id, status } => {
+            s.tasks = s.tasks.sync_result(task_id, provider, sync_id, status.clone())
+            s.tasks_dirty = true
+            s.agent_status = if status == "synced" { "Task synced to GitHub" } else { "Task sync failed" }
             .Redraw
         }
         .AgentReady => {

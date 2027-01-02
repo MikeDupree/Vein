@@ -83,6 +83,24 @@ pub fn TaskScheduler.cancel_task(move scheduler: TaskScheduler, task_id: u64) ->
     scheduler
 }
 
+pub fn TaskScheduler.sync_pending(move scheduler: TaskScheduler, task_id: u64, provider: TaskSyncProvider) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        updated.push(if task.id == task_id { task.clone().sync_pending(provider) } else { task.clone() })
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
+pub fn TaskScheduler.sync_result(move scheduler: TaskScheduler, task_id: u64, provider: TaskSyncProvider, sync_id: str, status: str) -> TaskScheduler {
+    let updated = Vec.new()
+    for task in scheduler.tasks {
+        updated.push(if task.id == task_id { task.clone().sync_result(provider, sync_id.clone(), status.clone()) } else { task.clone() })
+    }
+    scheduler.tasks = updated
+    scheduler
+}
+
 pub fn TaskScheduler.queue(move scheduler: TaskScheduler, project_id: u64, proposal: TaskProposal, move timestamp: str) -> TaskScheduler {
     let task = Task.from_proposal(scheduler.next_id, project_id, proposal, timestamp)
     scheduler.tasks.push(task)

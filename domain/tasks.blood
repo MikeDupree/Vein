@@ -8,6 +8,11 @@ namespace blood_workbench
     Error,
 }
 
+@derive(Copy, Eq, Show)
+pub enum TaskSyncProvider {
+    GitHub,
+}
+
 @derive(Eq, Show, std.Json) pub struct TaskProposal {
     title: str,
     goal: str,
@@ -141,6 +146,20 @@ pub fn Task.reset_for_retry(move task: Task) -> Task {
 pub fn Task.cancel(move task: Task) -> Task {
     task.status = .Error
     task.error = "Cancelled by user"
+    task
+}
+
+pub fn Task.sync_pending(move task: Task, provider: TaskSyncProvider) -> Task {
+    task.sync_provider = match provider { .GitHub => "github" }
+    task.sync_id = ""
+    task.sync_status = "pending"
+    task
+}
+
+pub fn Task.sync_result(move task: Task, provider: TaskSyncProvider, move sync_id: str, move status: str) -> Task {
+    task.sync_provider = match provider { .GitHub => "github" }
+    task.sync_id = sync_id
+    task.sync_status = status
     task
 }
 

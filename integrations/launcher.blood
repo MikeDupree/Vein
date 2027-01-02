@@ -24,6 +24,7 @@ pub enum LaunchCommand {
     Review { working_dir: str, target: ReviewTarget },
     SessionFinish { project_dir: str, summary: str },
     Worker { task_id: u64, provider: AgentProvider, program: str, working_dir: str, project_id: u64, title: str, goal: str, verification: Vec<str>, context: str },
+    SyncTask { task_id: u64, provider: TaskSyncProvider, working_dir: str, title: str, goal: str },
     Stop,
 }
 
@@ -130,6 +131,34 @@ fn launch_worker(
                 } catch {
                     std.sys.IoError { .. } => (),
                     std.NotFound { .. } => (),
+                }
+            }
+            .SyncTask { task_id, provider, working_dir, title, goal } => {
+                match provider {
+                    .GitHub => {
+                        let command = std.sys.command("gh")
+                        command.cwd = resolved_working_dir(working_dir, home.clone())
+                        command.args.push("issue")
+                        command.args.push("create")
+                        command.args.push("--title")
+                        command.args.push(title)
+                        command.args.push("--body")
+                        command.args.push("${goal}\n\nCreated from a Vein task.")
+                        let result = try { std.sys.Process.run(command)? } catch {
+                            std.sys.IoError { .. } => {
+                                let _ = output.try_send(.TaskSyncUpdated { task_id, provider, sync_id: "gh unavailable", status: "error" })
+                                let _ = waker.wake()
+                                continue
+                            }
+                            std.sys.Nonzero { .. } => {
+                                let _ = output.try_send(.TaskSyncUpdated { task_id, provider, sync_id: "gh issue create failed", status: "error" })
+                                let _ = waker.wake()
+                                continue
+                            }
+                        }
+                        let _ = output.try_send(.TaskSyncUpdated { task_id, provider, sync_id: result.stdout, status: "synced" })
+                        let _ = waker.wake()
+                    }
                 }
             }
             .Run { tool, program, args, working_dir } => {
